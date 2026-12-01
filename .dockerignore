@@ -1,0 +1,15 @@
+.git
+.gitignore
+.env
+.env.*
+.agents
+.github
+docs
+**/__pycache__
+**/*.pyc
+scripts/curate_wan22_loras.py
+scripts/download_wan22_loras_remote.py
+scripts/bootstrap_volume.sh
+scripts/filter_object_info.py
+README.md
+GEMINI.md

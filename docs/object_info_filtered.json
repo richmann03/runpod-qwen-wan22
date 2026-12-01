@@ -1,0 +1,3412 @@
+{
+  "CLIPTextEncode": {
+    "display_name": "CLIP Text Encode (Prompt)",
+    "category": "model/conditioning",
+    "input": {
+      "required": {
+        "text": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true,
+            "tooltip": "The text to be encoded."
+          }
+        ],
+        "clip": [
+          "CLIP",
+          {
+            "tooltip": "The CLIP model used for encoding the text."
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeControlnet": {
+    "display_name": "CLIP Text Encode (Controlnet)",
+    "category": "model/conditioning",
+    "input": {
+      "required": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "conditioning": [
+          "CONDITIONING",
+          {}
+        ],
+        "text": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeFlux": {
+    "display_name": null,
+    "category": "model/conditioning/flux",
+    "input": {
+      "required": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "clip_l": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "t5xxl": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "guidance": [
+          "FLOAT",
+          {
+            "default": 3.5,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.1
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeHiDream": {
+    "display_name": "CLIP Text Encode (HiDream)",
+    "category": "model/conditioning/hidream",
+    "input": {
+      "required": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "clip_l": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "clip_g": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "t5xxl": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "llama": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeHunyuanDiT": {
+    "display_name": "CLIP Text Encode (Hunyuan Image)",
+    "category": "model/conditioning/hunyuan image",
+    "input": {
+      "required": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "bert": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "mt5xl": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeKandinsky5": {
+    "display_name": "CLIP Text Encode (Kandinsky 5)",
+    "category": "model/conditioning/kandinsky",
+    "input": {
+      "required": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "clip_l": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "qwen25_7b": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeLumina2": {
+    "display_name": "CLIP Text Encode (Lumina 2)",
+    "category": "model/conditioning/lumina",
+    "input": {
+      "required": {
+        "system_prompt": [
+          "COMBO",
+          {
+            "tooltip": "Lumina2 provide two types of system prompts:Superior: You are an assistant designed to generate superior images with the superior degree of image-text alignment based on textual prompts or user prompts. Alignment: You are an assistant designed to generate high-quality images with the highest degree of image-text alignment based on textual prompts.",
+            "multiselect": false,
+            "options": [
+              "superior",
+              "alignment"
+            ]
+          }
+        ],
+        "user_prompt": [
+          "STRING",
+          {
+            "tooltip": "The text to be encoded.",
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "clip": [
+          "CLIP",
+          {
+            "tooltip": "The CLIP model used for encoding the text."
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodePixArtAlpha": {
+    "display_name": "CLIP Text Encode (PixArt Alpha)",
+    "category": "model/conditioning/pixart",
+    "input": {
+      "required": {
+        "width": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "height": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "text": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "clip": [
+          "CLIP",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeSD3": {
+    "display_name": "CLIP Text Encode (SD3)",
+    "category": "model/conditioning/stable diffusion",
+    "input": {
+      "required": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "clip_l": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "clip_g": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "t5xxl": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "empty_padding": [
+          "COMBO",
+          {
+            "advanced": true,
+            "multiselect": false,
+            "options": [
+              "none",
+              "empty_prompt"
+            ]
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeSDXL": {
+    "display_name": "CLIP Text Encode (SDXL)",
+    "category": "model/conditioning/stable diffusion",
+    "input": {
+      "required": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "width": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "height": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "crop_w": [
+          "INT",
+          {
+            "advanced": true,
+            "default": 0,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "crop_h": [
+          "INT",
+          {
+            "advanced": true,
+            "default": 0,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "target_width": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "target_height": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "text_g": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "text_l": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "CLIPTextEncodeSDXLRefiner": {
+    "display_name": "CLIP Text Encode (SDXL Refiner)",
+    "category": "model/conditioning/stable diffusion",
+    "input": {
+      "required": {
+        "ascore": [
+          "FLOAT",
+          {
+            "default": 6.0,
+            "min": 0.0,
+            "max": 1000.0,
+            "step": 0.01
+          }
+        ],
+        "width": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "height": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384
+          }
+        ],
+        "text": [
+          "STRING",
+          {
+            "multiline": true,
+            "dynamicPrompts": true
+          }
+        ],
+        "clip": [
+          "CLIP",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "DifferentialDiffusion": {
+    "display_name": "Differential Diffusion",
+    "category": "experimental",
+    "input": {
+      "required": {
+        "model": [
+          "MODEL",
+          {}
+        ]
+      },
+      "optional": {
+        "strength": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ]
+      }
+    },
+    "output": [
+      "MODEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "MODEL"
+    ]
+  },
+  "DownloadAndLoadFlorence2Lora": {
+    "display_name": "DownloadAndLoadFlorence2Lora",
+    "category": "Florence2",
+    "input": {
+      "required": {
+        "model": [
+          [
+            "NikshepShetty/Florence-2-pixelprose"
+          ]
+        ]
+      }
+    },
+    "output": [
+      "PEFTLORA"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "lora"
+    ]
+  },
+  "DownloadAndLoadFlorence2Model": {
+    "display_name": "DownloadAndLoadFlorence2Model",
+    "category": "Florence2",
+    "input": {
+      "required": {
+        "model": [
+          [
+            "microsoft/Florence-2-base",
+            "microsoft/Florence-2-base-ft",
+            "microsoft/Florence-2-large",
+            "microsoft/Florence-2-large-ft",
+            "HuggingFaceM4/Florence-2-DocVQA",
+            "thwri/CogFlorence-2.1-Large",
+            "thwri/CogFlorence-2.2-Large",
+            "gokaygokay/Florence-2-SD3-Captioner",
+            "gokaygokay/Florence-2-Flux-Large",
+            "MiaoshouAI/Florence-2-base-PromptGen-v1.5",
+            "MiaoshouAI/Florence-2-large-PromptGen-v1.5",
+            "MiaoshouAI/Florence-2-base-PromptGen-v2.0",
+            "MiaoshouAI/Florence-2-large-PromptGen-v2.0",
+            "PJMixers-Images/Florence-2-base-Castollux-v0.5"
+          ],
+          {
+            "default": "microsoft/Florence-2-base"
+          }
+        ],
+        "precision": [
+          [
+            "fp16",
+            "bf16",
+            "fp32"
+          ],
+          {
+            "default": "fp16"
+          }
+        ]
+      },
+      "optional": {
+        "lora": [
+          "PEFTLORA"
+        ],
+        "convert_to_safetensors": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "Some of the older model weights are not saved in .safetensors format, which seem to cause longer loading times, this option converts the .bin weights to .safetensors"
+          }
+        ]
+      }
+    },
+    "output": [
+      "FL2MODEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "florence2_model"
+    ]
+  },
+  "DownloadAndLoadSAM2Model": {
+    "display_name": "(Down)Load SAM2Model",
+    "category": "SAM2",
+    "input": {
+      "required": {
+        "model": [
+          [
+            "sam2_hiera_base_plus.safetensors",
+            "sam2_hiera_large.safetensors",
+            "sam2_hiera_small.safetensors",
+            "sam2_hiera_tiny.safetensors",
+            "sam2.1_hiera_base_plus.safetensors",
+            "sam2.1_hiera_large.safetensors",
+            "sam2.1_hiera_small.safetensors",
+            "sam2.1_hiera_tiny.safetensors"
+          ]
+        ],
+        "segmentor": [
+          [
+            "single_image",
+            "video",
+            "automaskgenerator"
+          ]
+        ],
+        "device": [
+          [
+            "cuda",
+            "cpu",
+            "mps"
+          ]
+        ],
+        "precision": [
+          [
+            "fp16",
+            "bf16",
+            "fp32"
+          ],
+          {
+            "default": "fp16"
+          }
+        ]
+      }
+    },
+    "output": [
+      "SAM2MODEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "sam2_model"
+    ]
+  },
+  "DualCLIPLoader": {
+    "display_name": "Load CLIP (Dual)",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "clip_name1": [
+          [
+            "clip_l.safetensors",
+            "t5xxl_fp8_e4m3fn.safetensors"
+          ]
+        ],
+        "clip_name2": [
+          [
+            "clip_l.safetensors",
+            "t5xxl_fp8_e4m3fn.safetensors"
+          ]
+        ],
+        "type": [
+          [
+            "sdxl",
+            "sd3",
+            "flux",
+            "hunyuan_video",
+            "hidream",
+            "hunyuan_image",
+            "hunyuan_video_15",
+            "kandinsky5",
+            "kandinsky5_image",
+            "ltxv",
+            "newbie",
+            "ace"
+          ]
+        ]
+      },
+      "optional": {
+        "device": [
+          [
+            "default",
+            "cpu"
+          ],
+          {
+            "advanced": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "CLIP"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CLIP"
+    ]
+  },
+  "Florence2ModelLoader": {
+    "display_name": "Florence2ModelLoader",
+    "category": "Florence2",
+    "input": {
+      "required": {
+        "model": [
+          [],
+          {
+            "tooltip": "models are expected to be in Comfyui/models/LLM folder"
+          }
+        ],
+        "precision": [
+          [
+            "fp16",
+            "bf16",
+            "fp32"
+          ]
+        ]
+      },
+      "optional": {
+        "lora": [
+          "PEFTLORA"
+        ],
+        "convert_to_safetensors": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "Some of the older model weights are not saved in .safetensors format, which seem to cause longer loading times, this option converts the .bin weights to .safetensors"
+          }
+        ]
+      }
+    },
+    "output": [
+      "FL2MODEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "florence2_model"
+    ]
+  },
+  "Florence2Run": {
+    "display_name": "Florence2Run",
+    "category": "Florence2",
+    "input": {
+      "required": {
+        "image": [
+          "IMAGE"
+        ],
+        "florence2_model": [
+          "FL2MODEL"
+        ],
+        "text_input": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true
+          }
+        ],
+        "task": [
+          [
+            "region_caption",
+            "dense_region_caption",
+            "region_proposal",
+            "caption",
+            "detailed_caption",
+            "more_detailed_caption",
+            "caption_to_phrase_grounding",
+            "referring_expression_segmentation",
+            "ocr",
+            "ocr_with_region",
+            "docvqa",
+            "prompt_gen_tags",
+            "prompt_gen_mixed_caption",
+            "prompt_gen_analyze",
+            "prompt_gen_mixed_caption_plus"
+          ]
+        ],
+        "fill_mask": [
+          "BOOLEAN",
+          {
+            "default": true
+          }
+        ]
+      },
+      "optional": {
+        "keep_model_loaded": [
+          "BOOLEAN",
+          {
+            "default": false
+          }
+        ],
+        "max_new_tokens": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 1,
+            "max": 4096
+          }
+        ],
+        "num_beams": [
+          "INT",
+          {
+            "default": 3,
+            "min": 1,
+            "max": 64
+          }
+        ],
+        "do_sample": [
+          "BOOLEAN",
+          {
+            "default": true
+          }
+        ],
+        "output_mask_select": [
+          "STRING",
+          {
+            "default": ""
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "default": 1,
+            "min": 1,
+            "max": 18446744073709551615
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE",
+      "MASK",
+      "STRING",
+      "JSON"
+    ],
+    "output_is_list": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "output_name": [
+      "image",
+      "mask",
+      "caption",
+      "data"
+    ]
+  },
+  "Florence2toCoordinates": {
+    "display_name": "Florence2 Coordinates",
+    "category": "SAM2",
+    "input": {
+      "required": {
+        "data": [
+          "JSON"
+        ],
+        "index": [
+          "STRING",
+          {
+            "default": "0"
+          }
+        ],
+        "batch": [
+          "BOOLEAN",
+          {
+            "default": false
+          }
+        ]
+      }
+    },
+    "output": [
+      "STRING",
+      "BBOX"
+    ],
+    "output_is_list": [
+      false,
+      false
+    ],
+    "output_name": [
+      "center_coordinates",
+      "bboxes"
+    ]
+  },
+  "FluxGuidance": {
+    "display_name": null,
+    "category": "model/conditioning/flux",
+    "input": {
+      "required": {
+        "conditioning": [
+          "CONDITIONING",
+          {}
+        ],
+        "guidance": [
+          "FLOAT",
+          {
+            "default": 3.5,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.1
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "CONDITIONING"
+    ]
+  },
+  "GrowMask": {
+    "display_name": "Grow Mask",
+    "category": "image/mask",
+    "input": {
+      "required": {
+        "mask": [
+          "MASK",
+          {}
+        ],
+        "expand": [
+          "INT",
+          {
+            "default": 0,
+            "min": -16384,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "tapered_corners": [
+          "BOOLEAN",
+          {
+            "advanced": true,
+            "default": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "MASK"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "MASK"
+    ]
+  },
+  "ImageBlur": {
+    "display_name": "Blur Image",
+    "category": "image/filters",
+    "input": {
+      "required": {
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "blur_radius": [
+          "INT",
+          {
+            "default": 1,
+            "min": 1,
+            "max": 31,
+            "step": 1
+          }
+        ],
+        "sigma": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.1,
+            "max": 10.0,
+            "step": 0.1
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "IMAGE"
+    ]
+  },
+  "ImageToMask": {
+    "display_name": "Convert Image to Mask",
+    "category": "image/mask",
+    "input": {
+      "required": {
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "channel": [
+          "COMBO",
+          {
+            "multiselect": false,
+            "options": [
+              "red",
+              "green",
+              "blue",
+              "alpha"
+            ]
+          }
+        ]
+      }
+    },
+    "output": [
+      "MASK"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "MASK"
+    ]
+  },
+  "InpaintCropImproved": {
+    "display_name": "✂️ Inpaint Crop",
+    "category": "inpaint",
+    "input": {
+      "required": {
+        "image": [
+          "IMAGE"
+        ],
+        "downscale_algorithm": [
+          [
+            "nearest",
+            "bilinear",
+            "bicubic",
+            "lanczos",
+            "box",
+            "hamming"
+          ],
+          {
+            "default": "bilinear"
+          }
+        ],
+        "upscale_algorithm": [
+          [
+            "nearest",
+            "bilinear",
+            "bicubic",
+            "lanczos",
+            "box",
+            "hamming"
+          ],
+          {
+            "default": "bicubic"
+          }
+        ],
+        "preresize": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "Resize the original image before processing."
+          }
+        ],
+        "preresize_mode": [
+          [
+            "ensure minimum resolution",
+            "ensure maximum resolution",
+            "ensure minimum and maximum resolution"
+          ],
+          {
+            "default": "ensure minimum resolution"
+          }
+        ],
+        "preresize_min_width": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "preresize_min_height": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 0,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "preresize_max_width": [
+          "INT",
+          {
+            "default": 16384,
+            "min": 0,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "preresize_max_height": [
+          "INT",
+          {
+            "default": 16384,
+            "min": 0,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "mask_fill_holes": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "Mark as masked any areas fully enclosed by mask."
+          }
+        ],
+        "mask_expand_pixels": [
+          "INT",
+          {
+            "default": 0,
+            "min": 0,
+            "max": 16384,
+            "step": 1,
+            "tooltip": "Expand the mask by a certain amount of pixels before processing."
+          }
+        ],
+        "mask_invert": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "Invert mask so that anything masked will be kept."
+          }
+        ],
+        "mask_blend_pixels": [
+          "INT",
+          {
+            "default": 32,
+            "min": 0,
+            "max": 256,
+            "step": 1,
+            "tooltip": "How many pixels to blend into the original image."
+          }
+        ],
+        "mask_hipass_filter": [
+          "FLOAT",
+          {
+            "default": 0.1,
+            "min": 0,
+            "max": 1,
+            "step": 0.01,
+            "tooltip": "Ignore mask values lower than this value."
+          }
+        ],
+        "extend_for_outpainting": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "Extend the image for outpainting."
+          }
+        ],
+        "extend_up_factor": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.01,
+            "max": 100.0,
+            "step": 0.01
+          }
+        ],
+        "extend_down_factor": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.01,
+            "max": 100.0,
+            "step": 0.01
+          }
+        ],
+        "extend_left_factor": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.01,
+            "max": 100.0,
+            "step": 0.01
+          }
+        ],
+        "extend_right_factor": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.01,
+            "max": 100.0,
+            "step": 0.01
+          }
+        ],
+        "context_from_mask_extend_factor": [
+          "FLOAT",
+          {
+            "default": 1.2,
+            "min": 1.0,
+            "max": 100.0,
+            "step": 0.01,
+            "tooltip": "Grow the context area from the mask by a certain factor in every direction. For example, 1.5 grabs extra 50% up, down, left, and right as context."
+          }
+        ],
+        "output_resize_to_target_size": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "Force a specific resolution for sampling."
+          }
+        ],
+        "output_target_width": [
+          "INT",
+          {
+            "default": 512,
+            "min": 64,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "output_target_height": [
+          "INT",
+          {
+            "default": 512,
+            "min": 64,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "output_padding": [
+          [
+            "0",
+            "8",
+            "16",
+            "32",
+            "64",
+            "128",
+            "256",
+            "512"
+          ],
+          {
+            "default": "32"
+          }
+        ],
+        "device_mode": [
+          [
+            "cpu (compatible)",
+            "gpu (much faster)"
+          ],
+          {
+            "default": "cpu (compatible)"
+          }
+        ]
+      },
+      "optional": {
+        "mask": [
+          "MASK"
+        ],
+        "optional_context_mask": [
+          "MASK"
+        ]
+      }
+    },
+    "output": [
+      "STITCHER",
+      "IMAGE",
+      "MASK"
+    ],
+    "output_is_list": [
+      false,
+      false,
+      false
+    ],
+    "output_name": [
+      "stitcher",
+      "cropped_image",
+      "cropped_mask"
+    ]
+  },
+  "InpaintModelConditioning": {
+    "display_name": "InpaintModelConditioning",
+    "category": "model/conditioning",
+    "input": {
+      "required": {
+        "positive": [
+          "CONDITIONING"
+        ],
+        "negative": [
+          "CONDITIONING"
+        ],
+        "vae": [
+          "VAE"
+        ],
+        "pixels": [
+          "IMAGE"
+        ],
+        "mask": [
+          "MASK"
+        ],
+        "noise_mask": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "Add a noise mask to the latent so sampling will only happen within the mask. Might improve results or completely break things depending on the model."
+          }
+        ]
+      }
+    },
+    "output": [
+      "CONDITIONING",
+      "CONDITIONING",
+      "LATENT"
+    ],
+    "output_is_list": [
+      false,
+      false,
+      false
+    ],
+    "output_name": [
+      "positive",
+      "negative",
+      "latent"
+    ]
+  },
+  "InpaintStitchImproved": {
+    "display_name": "✂️ Inpaint Stitch",
+    "category": "inpaint",
+    "input": {
+      "required": {
+        "stitcher": [
+          "STITCHER"
+        ],
+        "inpainted_image": [
+          "IMAGE"
+        ]
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "image"
+    ]
+  },
+  "KSampler": {
+    "display_name": "KSampler",
+    "category": "model/sampling",
+    "input": {
+      "required": {
+        "model": [
+          "MODEL",
+          {
+            "tooltip": "The model used for denoising the input latent."
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "default": 0,
+            "min": 0,
+            "max": 18446744073709551615,
+            "control_after_generate": true,
+            "tooltip": "The random seed used for creating the noise."
+          }
+        ],
+        "steps": [
+          "INT",
+          {
+            "default": 20,
+            "min": 1,
+            "max": 10000,
+            "tooltip": "The number of steps used in the denoising process."
+          }
+        ],
+        "cfg": [
+          "FLOAT",
+          {
+            "default": 8.0,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.1,
+            "round": 0.01,
+            "tooltip": "The Classifier-Free Guidance scale balances creativity and adherence to the prompt. Higher values result in images more closely matching the prompt however too high values will negatively impact quality."
+          }
+        ],
+        "sampler_name": [
+          [
+            "euler",
+            "euler_cfg_pp",
+            "euler_ancestral",
+            "euler_ancestral_cfg_pp",
+            "heun",
+            "heunpp2",
+            "exp_heun_2_x0",
+            "exp_heun_2_x0_sde",
+            "dpm_2",
+            "dpm_2_ancestral",
+            "lms",
+            "dpm_fast",
+            "dpm_adaptive",
+            "dpmpp_2s_ancestral",
+            "dpmpp_2s_ancestral_cfg_pp",
+            "dpmpp_sde",
+            "dpmpp_sde_gpu",
+            "dpmpp_2m",
+            "dpmpp_2m_cfg_pp",
+            "dpmpp_2m_sde",
+            "dpmpp_2m_sde_gpu",
+            "dpmpp_2m_sde_heun",
+            "dpmpp_2m_sde_heun_gpu",
+            "dpmpp_3m_sde",
+            "dpmpp_3m_sde_gpu",
+            "ddpm",
+            "lcm",
+            "ipndm",
+            "ipndm_v",
+            "deis",
+            "cfgpp_ud10_ab",
+            "res_multistep",
+            "res_multistep_cfg_pp",
+            "res_multistep_ancestral",
+            "res_multistep_ancestral_cfg_pp",
+            "gradient_estimation",
+            "gradient_estimation_cfg_pp",
+            "er_sde",
+            "seeds_2",
+            "seeds_3",
+            "sa_solver",
+            "sa_solver_pece",
+            "ddim",
+            "uni_pc",
+            "uni_pc_bh2"
+          ],
+          {
+            "tooltip": "The algorithm used when sampling, this can affect the quality, speed, and style of the generated output."
+          }
+        ],
+        "scheduler": [
+          [
+            "simple",
+            "sgm_uniform",
+            "karras",
+            "exponential",
+            "ddim_uniform",
+            "beta",
+            "normal",
+            "linear_quadratic",
+            "kl_optimal"
+          ],
+          {
+            "tooltip": "The scheduler controls how noise is gradually removed to form the image."
+          }
+        ],
+        "positive": [
+          "CONDITIONING",
+          {
+            "tooltip": "The conditioning describing the attributes you want to include in the image."
+          }
+        ],
+        "negative": [
+          "CONDITIONING",
+          {
+            "tooltip": "The conditioning describing the attributes you want to exclude from the image."
+          }
+        ],
+        "latent_image": [
+          "LATENT",
+          {
+            "tooltip": "The latent image to denoise."
+          }
+        ],
+        "denoise": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01,
+            "tooltip": "The amount of denoising applied, lower values will maintain the structure of the initial image allowing for image to image sampling."
+          }
+        ]
+      }
+    },
+    "output": [
+      "LATENT"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "LATENT"
+    ]
+  },
+  "KSampler Config (rgthree)": {
+    "display_name": "KSampler Config (rgthree)",
+    "category": "rgthree",
+    "input": {
+      "required": {
+        "steps_total": [
+          "INT",
+          {
+            "default": 30,
+            "min": 1,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "refiner_step": [
+          "INT",
+          {
+            "default": 24,
+            "min": 1,
+            "max": 16384,
+            "step": 1
+          }
+        ],
+        "cfg": [
+          "FLOAT",
+          {
+            "default": 8.0,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.5
+          }
+        ],
+        "sampler_name": [
+          [
+            "euler",
+            "euler_cfg_pp",
+            "euler_ancestral",
+            "euler_ancestral_cfg_pp",
+            "heun",
+            "heunpp2",
+            "exp_heun_2_x0",
+            "exp_heun_2_x0_sde",
+            "dpm_2",
+            "dpm_2_ancestral",
+            "lms",
+            "dpm_fast",
+            "dpm_adaptive",
+            "dpmpp_2s_ancestral",
+            "dpmpp_2s_ancestral_cfg_pp",
+            "dpmpp_sde",
+            "dpmpp_sde_gpu",
+            "dpmpp_2m",
+            "dpmpp_2m_cfg_pp",
+            "dpmpp_2m_sde",
+            "dpmpp_2m_sde_gpu",
+            "dpmpp_2m_sde_heun",
+            "dpmpp_2m_sde_heun_gpu",
+            "dpmpp_3m_sde",
+            "dpmpp_3m_sde_gpu",
+            "ddpm",
+            "lcm",
+            "ipndm",
+            "ipndm_v",
+            "deis",
+            "cfgpp_ud10_ab",
+            "res_multistep",
+            "res_multistep_cfg_pp",
+            "res_multistep_ancestral",
+            "res_multistep_ancestral_cfg_pp",
+            "gradient_estimation",
+            "gradient_estimation_cfg_pp",
+            "er_sde",
+            "seeds_2",
+            "seeds_3",
+            "sa_solver",
+            "sa_solver_pece",
+            "ddim",
+            "uni_pc",
+            "uni_pc_bh2"
+          ]
+        ],
+        "scheduler": [
+          [
+            "simple",
+            "sgm_uniform",
+            "karras",
+            "exponential",
+            "ddim_uniform",
+            "beta",
+            "normal",
+            "linear_quadratic",
+            "kl_optimal"
+          ]
+        ]
+      }
+    },
+    "output": [
+      "INT",
+      "INT",
+      "FLOAT",
+      [
+        "euler",
+        "euler_cfg_pp",
+        "euler_ancestral",
+        "euler_ancestral_cfg_pp",
+        "heun",
+        "heunpp2",
+        "exp_heun_2_x0",
+        "exp_heun_2_x0_sde",
+        "dpm_2",
+        "dpm_2_ancestral",
+        "lms",
+        "dpm_fast",
+        "dpm_adaptive",
+        "dpmpp_2s_ancestral",
+        "dpmpp_2s_ancestral_cfg_pp",
+        "dpmpp_sde",
+        "dpmpp_sde_gpu",
+        "dpmpp_2m",
+        "dpmpp_2m_cfg_pp",
+        "dpmpp_2m_sde",
+        "dpmpp_2m_sde_gpu",
+        "dpmpp_2m_sde_heun",
+        "dpmpp_2m_sde_heun_gpu",
+        "dpmpp_3m_sde",
+        "dpmpp_3m_sde_gpu",
+        "ddpm",
+        "lcm",
+        "ipndm",
+        "ipndm_v",
+        "deis",
+        "cfgpp_ud10_ab",
+        "res_multistep",
+        "res_multistep_cfg_pp",
+        "res_multistep_ancestral",
+        "res_multistep_ancestral_cfg_pp",
+        "gradient_estimation",
+        "gradient_estimation_cfg_pp",
+        "er_sde",
+        "seeds_2",
+        "seeds_3",
+        "sa_solver",
+        "sa_solver_pece",
+        "ddim",
+        "uni_pc",
+        "uni_pc_bh2"
+      ],
+      [
+        "simple",
+        "sgm_uniform",
+        "karras",
+        "exponential",
+        "ddim_uniform",
+        "beta",
+        "normal",
+        "linear_quadratic",
+        "kl_optimal"
+      ]
+    ],
+    "output_is_list": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "output_name": [
+      "STEPS",
+      "REFINER_STEP",
+      "CFG",
+      "SAMPLER",
+      "SCHEDULER"
+    ]
+  },
+  "KSamplerAdvanced": {
+    "display_name": "KSampler (Advanced)",
+    "category": "model/sampling",
+    "input": {
+      "required": {
+        "model": [
+          "MODEL"
+        ],
+        "add_noise": [
+          [
+            "enable",
+            "disable"
+          ],
+          {
+            "advanced": true
+          }
+        ],
+        "noise_seed": [
+          "INT",
+          {
+            "default": 0,
+            "min": 0,
+            "max": 18446744073709551615,
+            "control_after_generate": true
+          }
+        ],
+        "steps": [
+          "INT",
+          {
+            "default": 20,
+            "min": 1,
+            "max": 10000
+          }
+        ],
+        "cfg": [
+          "FLOAT",
+          {
+            "default": 8.0,
+            "min": 0.0,
+            "max": 100.0,
+            "step": 0.1,
+            "round": 0.01
+          }
+        ],
+        "sampler_name": [
+          [
+            "euler",
+            "euler_cfg_pp",
+            "euler_ancestral",
+            "euler_ancestral_cfg_pp",
+            "heun",
+            "heunpp2",
+            "exp_heun_2_x0",
+            "exp_heun_2_x0_sde",
+            "dpm_2",
+            "dpm_2_ancestral",
+            "lms",
+            "dpm_fast",
+            "dpm_adaptive",
+            "dpmpp_2s_ancestral",
+            "dpmpp_2s_ancestral_cfg_pp",
+            "dpmpp_sde",
+            "dpmpp_sde_gpu",
+            "dpmpp_2m",
+            "dpmpp_2m_cfg_pp",
+            "dpmpp_2m_sde",
+            "dpmpp_2m_sde_gpu",
+            "dpmpp_2m_sde_heun",
+            "dpmpp_2m_sde_heun_gpu",
+            "dpmpp_3m_sde",
+            "dpmpp_3m_sde_gpu",
+            "ddpm",
+            "lcm",
+            "ipndm",
+            "ipndm_v",
+            "deis",
+            "cfgpp_ud10_ab",
+            "res_multistep",
+            "res_multistep_cfg_pp",
+            "res_multistep_ancestral",
+            "res_multistep_ancestral_cfg_pp",
+            "gradient_estimation",
+            "gradient_estimation_cfg_pp",
+            "er_sde",
+            "seeds_2",
+            "seeds_3",
+            "sa_solver",
+            "sa_solver_pece",
+            "ddim",
+            "uni_pc",
+            "uni_pc_bh2"
+          ]
+        ],
+        "scheduler": [
+          [
+            "simple",
+            "sgm_uniform",
+            "karras",
+            "exponential",
+            "ddim_uniform",
+            "beta",
+            "normal",
+            "linear_quadratic",
+            "kl_optimal"
+          ]
+        ],
+        "positive": [
+          "CONDITIONING"
+        ],
+        "negative": [
+          "CONDITIONING"
+        ],
+        "latent_image": [
+          "LATENT"
+        ],
+        "start_at_step": [
+          "INT",
+          {
+            "default": 0,
+            "min": 0,
+            "max": 10000,
+            "advanced": true
+          }
+        ],
+        "end_at_step": [
+          "INT",
+          {
+            "default": 10000,
+            "min": 0,
+            "max": 10000,
+            "advanced": true
+          }
+        ],
+        "return_with_leftover_noise": [
+          [
+            "disable",
+            "enable"
+          ],
+          {
+            "advanced": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "LATENT"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "LATENT"
+    ]
+  },
+  "KSamplerSelect": {
+    "display_name": null,
+    "category": "model/sampling/samplers",
+    "input": {
+      "required": {
+        "sampler_name": [
+          "COMBO",
+          {
+            "multiselect": false,
+            "options": [
+              "euler",
+              "euler_cfg_pp",
+              "euler_ancestral",
+              "euler_ancestral_cfg_pp",
+              "heun",
+              "heunpp2",
+              "exp_heun_2_x0",
+              "exp_heun_2_x0_sde",
+              "dpm_2",
+              "dpm_2_ancestral",
+              "lms",
+              "dpm_fast",
+              "dpm_adaptive",
+              "dpmpp_2s_ancestral",
+              "dpmpp_2s_ancestral_cfg_pp",
+              "dpmpp_sde",
+              "dpmpp_sde_gpu",
+              "dpmpp_2m",
+              "dpmpp_2m_cfg_pp",
+              "dpmpp_2m_sde",
+              "dpmpp_2m_sde_gpu",
+              "dpmpp_2m_sde_heun",
+              "dpmpp_2m_sde_heun_gpu",
+              "dpmpp_3m_sde",
+              "dpmpp_3m_sde_gpu",
+              "ddpm",
+              "lcm",
+              "ipndm",
+              "ipndm_v",
+              "deis",
+              "cfgpp_ud10_ab",
+              "res_multistep",
+              "res_multistep_cfg_pp",
+              "res_multistep_ancestral",
+              "res_multistep_ancestral_cfg_pp",
+              "gradient_estimation",
+              "gradient_estimation_cfg_pp",
+              "er_sde",
+              "seeds_2",
+              "seeds_3",
+              "sa_solver",
+              "sa_solver_pece",
+              "ddim",
+              "uni_pc",
+              "uni_pc_bh2"
+            ]
+          }
+        ]
+      }
+    },
+    "output": [
+      "SAMPLER"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "SAMPLER"
+    ]
+  },
+  "LTXVAudioVAEDecode": {
+    "display_name": "LTXV Audio VAE Decode",
+    "category": "model/latent/ltxv",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {
+            "tooltip": "The latent to be decoded."
+          }
+        ],
+        "audio_vae": [
+          "VAE",
+          {
+            "display_name": "Audio VAE",
+            "tooltip": "The Audio VAE model used for decoding the latent."
+          }
+        ]
+      }
+    },
+    "output": [
+      "AUDIO"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "Audio"
+    ]
+  },
+  "LTXVAudioVAELoader": {
+    "display_name": "Load LTXV Audio VAE",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "ckpt_name": [
+          "COMBO",
+          {
+            "tooltip": "Audio VAE checkpoint to load.",
+            "multiselect": false,
+            "options": []
+          }
+        ]
+      }
+    },
+    "output": [
+      "VAE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "Audio VAE"
+    ]
+  },
+  "LoadImage": {
+    "display_name": "Load Image",
+    "category": "image",
+    "input": {
+      "required": {
+        "image": [
+          [
+            "example.png"
+          ],
+          {
+            "image_upload": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE",
+      "MASK"
+    ],
+    "output_is_list": [
+      false,
+      false
+    ],
+    "output_name": [
+      "IMAGE",
+      "MASK"
+    ]
+  },
+  "LoadImageDataSetFromFolder": {
+    "display_name": "Load Image (from Folder)",
+    "category": "image",
+    "input": {
+      "required": {
+        "folder": [
+          "COMBO",
+          {
+            "tooltip": "The folder to load images from.",
+            "multiselect": false,
+            "options": [
+              "3d"
+            ]
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      true
+    ],
+    "output_name": [
+      "images"
+    ]
+  },
+  "LoadImageMask": {
+    "display_name": "Load Image (as Mask)",
+    "category": "image",
+    "input": {
+      "required": {
+        "image": [
+          [
+            "example.png"
+          ],
+          {
+            "image_upload": true
+          }
+        ],
+        "channel": [
+          [
+            "alpha",
+            "red",
+            "green",
+            "blue"
+          ]
+        ]
+      }
+    },
+    "output": [
+      "MASK"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "MASK"
+    ]
+  },
+  "LoadImageOutput": {
+    "display_name": "Load Image (from Outputs)",
+    "category": "image",
+    "input": {
+      "required": {
+        "image": [
+          "COMBO",
+          {
+            "image_upload": true,
+            "image_folder": "output",
+            "remote": {
+              "route": "/internal/files/output",
+              "refresh_button": true,
+              "control_after_refresh": "first"
+            }
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE",
+      "MASK"
+    ],
+    "output_is_list": [
+      false,
+      false
+    ],
+    "output_name": [
+      "IMAGE",
+      "MASK"
+    ]
+  },
+  "LoadImageTextDataSetFromFolder": {
+    "display_name": "Load Image-Text (from Folder)",
+    "category": "image",
+    "input": {
+      "required": {
+        "folder": [
+          "COMBO",
+          {
+            "tooltip": "The folder to load images and text captions from.",
+            "multiselect": false,
+            "options": [
+              "3d"
+            ]
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE",
+      "STRING"
+    ],
+    "output_is_list": [
+      true,
+      true
+    ],
+    "output_name": [
+      "images",
+      "texts"
+    ]
+  },
+  "LoraLoader": {
+    "display_name": "Load LoRA (Model and CLIP)",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "model": [
+          "MODEL",
+          {
+            "tooltip": "The diffusion model the LoRA will be applied to."
+          }
+        ],
+        "clip": [
+          "CLIP",
+          {
+            "tooltip": "The CLIP model the LoRA will be applied to."
+          }
+        ],
+        "lora_name": [
+          [],
+          {
+            "tooltip": "The name of the LoRA."
+          }
+        ],
+        "strength_model": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": -100.0,
+            "max": 100.0,
+            "step": 0.01,
+            "tooltip": "How strongly to modify the diffusion model. This value can be negative."
+          }
+        ],
+        "strength_clip": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": -100.0,
+            "max": 100.0,
+            "step": 0.01,
+            "tooltip": "How strongly to modify the CLIP model. This value can be negative."
+          }
+        ]
+      }
+    },
+    "output": [
+      "MODEL",
+      "CLIP"
+    ],
+    "output_is_list": [
+      false,
+      false
+    ],
+    "output_name": [
+      "MODEL",
+      "CLIP"
+    ]
+  },
+  "LoraLoaderBypass": {
+    "display_name": "Load LoRA (Bypass) (For debugging)",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "model": [
+          "MODEL",
+          {
+            "tooltip": "The diffusion model the LoRA will be applied to."
+          }
+        ],
+        "clip": [
+          "CLIP",
+          {
+            "tooltip": "The CLIP model the LoRA will be applied to."
+          }
+        ],
+        "lora_name": [
+          [],
+          {
+            "tooltip": "The name of the LoRA."
+          }
+        ],
+        "strength_model": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": -100.0,
+            "max": 100.0,
+            "step": 0.01,
+            "tooltip": "How strongly to modify the diffusion model. This value can be negative."
+          }
+        ],
+        "strength_clip": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": -100.0,
+            "max": 100.0,
+            "step": 0.01,
+            "tooltip": "How strongly to modify the CLIP model. This value can be negative."
+          }
+        ]
+      }
+    },
+    "output": [
+      "MODEL",
+      "CLIP"
+    ],
+    "output_is_list": [
+      false,
+      false
+    ],
+    "output_name": [
+      "MODEL",
+      "CLIP"
+    ]
+  },
+  "LoraLoaderBypassModelOnly": {
+    "display_name": "Load LoRA (Bypass, Model Only) (for debugging)",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "model": [
+          "MODEL"
+        ],
+        "lora_name": [
+          []
+        ],
+        "strength_model": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": -100.0,
+            "max": 100.0,
+            "step": 0.01
+          }
+        ]
+      }
+    },
+    "output": [
+      "MODEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "MODEL"
+    ]
+  },
+  "LoraLoaderModelOnly": {
+    "display_name": "Load LoRA",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "model": [
+          "MODEL"
+        ],
+        "lora_name": [
+          []
+        ],
+        "strength_model": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": -100.0,
+            "max": 100.0,
+            "step": 0.01
+          }
+        ]
+      }
+    },
+    "output": [
+      "MODEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "MODEL"
+    ]
+  },
+  "MaskToImage": {
+    "display_name": "Convert Mask to Image",
+    "category": "image/mask",
+    "input": {
+      "required": {
+        "mask": [
+          "MASK",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "IMAGE"
+    ]
+  },
+  "PreviewImage": {
+    "display_name": "Preview Image",
+    "category": "image",
+    "input": {
+      "required": {
+        "images": [
+          "IMAGE"
+        ]
+      },
+      "hidden": {
+        "prompt": "PROMPT",
+        "extra_pnginfo": "EXTRA_PNGINFO"
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "images"
+    ]
+  },
+  "Sam2AutoSegmentation": {
+    "display_name": "Sam2AutoSegmentation",
+    "category": "SAM2",
+    "input": {
+      "required": {
+        "sam2_model": [
+          "SAM2MODEL"
+        ],
+        "image": [
+          "IMAGE"
+        ],
+        "points_per_side": [
+          "INT",
+          {
+            "default": 32
+          }
+        ],
+        "points_per_batch": [
+          "INT",
+          {
+            "default": 64
+          }
+        ],
+        "pred_iou_thresh": [
+          "FLOAT",
+          {
+            "default": 0.8,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "stability_score_thresh": [
+          "FLOAT",
+          {
+            "default": 0.95,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "stability_score_offset": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "mask_threshold": [
+          "FLOAT",
+          {
+            "default": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "crop_n_layers": [
+          "INT",
+          {
+            "default": 0
+          }
+        ],
+        "box_nms_thresh": [
+          "FLOAT",
+          {
+            "default": 0.7,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "crop_nms_thresh": [
+          "FLOAT",
+          {
+            "default": 0.7,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "crop_overlap_ratio": [
+          "FLOAT",
+          {
+            "default": 0.34,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "crop_n_points_downscale_factor": [
+          "INT",
+          {
+            "default": 1
+          }
+        ],
+        "min_mask_region_area": [
+          "FLOAT",
+          {
+            "default": 0.0,
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+          }
+        ],
+        "use_m2m": [
+          "BOOLEAN",
+          {
+            "default": false
+          }
+        ],
+        "keep_model_loaded": [
+          "BOOLEAN",
+          {
+            "default": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "MASK",
+      "IMAGE",
+      "BBOX"
+    ],
+    "output_is_list": [
+      false,
+      false,
+      false
+    ],
+    "output_name": [
+      "mask",
+      "segmented_image",
+      "bbox"
+    ]
+  },
+  "Sam2Segmentation": {
+    "display_name": "Sam2Segmentation",
+    "category": "SAM2",
+    "input": {
+      "required": {
+        "sam2_model": [
+          "SAM2MODEL"
+        ],
+        "image": [
+          "IMAGE"
+        ],
+        "keep_model_loaded": [
+          "BOOLEAN",
+          {
+            "default": false
+          }
+        ]
+      },
+      "optional": {
+        "coordinates_positive": [
+          "STRING",
+          {
+            "forceInput": true
+          }
+        ],
+        "coordinates_negative": [
+          "STRING",
+          {
+            "forceInput": true
+          }
+        ],
+        "bboxes": [
+          "BBOX"
+        ],
+        "individual_objects": [
+          "BOOLEAN",
+          {
+            "default": false
+          }
+        ],
+        "mask": [
+          "MASK"
+        ]
+      }
+    },
+    "output": [
+      "MASK"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "mask"
+    ]
+  },
+  "Sam2VideoSegmentation": {
+    "display_name": "Sam2VideoSegmentation",
+    "category": "SAM2",
+    "input": {
+      "required": {
+        "sam2_model": [
+          "SAM2MODEL"
+        ],
+        "inference_state": [
+          "SAM2INFERENCESTATE"
+        ],
+        "keep_model_loaded": [
+          "BOOLEAN",
+          {
+            "default": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "MASK"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "mask"
+    ]
+  },
+  "Sam2VideoSegmentationAddPoints": {
+    "display_name": "Sam2VideoSegmentationAddPoints",
+    "category": "SAM2",
+    "input": {
+      "required": {
+        "sam2_model": [
+          "SAM2MODEL"
+        ],
+        "coordinates_positive": [
+          "STRING",
+          {
+            "forceInput": true
+          }
+        ],
+        "frame_index": [
+          "INT",
+          {
+            "default": 0
+          }
+        ],
+        "object_index": [
+          "INT",
+          {
+            "default": 0
+          }
+        ]
+      },
+      "optional": {
+        "image": [
+          "IMAGE"
+        ],
+        "coordinates_negative": [
+          "STRING",
+          {
+            "forceInput": true
+          }
+        ],
+        "prev_inference_state": [
+          "SAM2INFERENCESTATE"
+        ]
+      }
+    },
+    "output": [
+      "SAM2MODEL",
+      "SAM2INFERENCESTATE"
+    ],
+    "output_is_list": [
+      false,
+      false
+    ],
+    "output_name": [
+      "sam2_model",
+      "inference_state"
+    ]
+  },
+  "SaveImage": {
+    "display_name": "Save Image",
+    "category": "image",
+    "input": {
+      "required": {
+        "images": [
+          "IMAGE",
+          {
+            "tooltip": "The images to save."
+          }
+        ],
+        "filename_prefix": [
+          "STRING",
+          {
+            "default": "ComfyUI",
+            "tooltip": "The prefix for the file to save. This may include formatting information such as %date:yyyy-MM-dd% or %Empty Latent Image.width% to include values from nodes."
+          }
+        ]
+      },
+      "hidden": {
+        "prompt": "PROMPT",
+        "extra_pnginfo": "EXTRA_PNGINFO"
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "images"
+    ]
+  },
+  "SaveImageAdvanced": {
+    "display_name": "Save Image (Advanced)",
+    "category": "image",
+    "input": {
+      "required": {
+        "images": [
+          "IMAGE",
+          {
+            "tooltip": "The images to save."
+          }
+        ],
+        "filename_prefix": [
+          "STRING",
+          {
+            "tooltip": "The prefix for the file to save. May include formatting tokens such as %date:yyyy-MM-dd% or %Empty Latent Image.width%.",
+            "default": "ComfyUI",
+            "multiline": false
+          }
+        ],
+        "format": [
+          "COMFY_DYNAMICCOMBO_V3",
+          {
+            "tooltip": "The file format in which to save the image.",
+            "options": [
+              {
+                "key": "png",
+                "inputs": {
+                  "required": {
+                    "bit_depth": [
+                      "COMBO",
+                      {
+                        "advanced": true,
+                        "default": "8-bit",
+                        "multiselect": false,
+                        "options": [
+                          "8-bit",
+                          "16-bit"
+                        ]
+                      }
+                    ],
+                    "input_color_space": [
+                      "COMBO",
+                      {
+                        "advanced": true,
+                        "default": "sRGB",
+                        "multiselect": false,
+                        "options": [
+                          "sRGB"
+                        ]
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "channels": [
+                      "COMBO",
+                      {
+                        "tooltip": "Auto preserves the input channels. Grayscale converts RGB to brightness and discards alpha. RGB saves color without alpha. RGBA preserves alpha, or adds fully opaque alpha if absent. Applies to the saved PNG only.",
+                        "default": "auto",
+                        "multiselect": false,
+                        "options": [
+                          "auto",
+                          "grayscale (1 channel)",
+                          "RGB (3 channels)",
+                          "RGBA (4 channels)"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "key": "exr",
+                "inputs": {
+                  "required": {
+                    "bit_depth": [
+                      "COMBO",
+                      {
+                        "advanced": true,
+                        "default": "16-bit float",
+                        "multiselect": false,
+                        "options": [
+                          "32-bit float",
+                          "16-bit float"
+                        ]
+                      }
+                    ],
+                    "input_color_space": [
+                      "COMBO",
+                      {
+                        "tooltip": "Colorspace of the input tensor. The EXR is always written as scene-linear in the matching gamut.\nsRGB — input is sRGB-encoded Rec.709; the inverse sRGB EOTF is applied.\nHDR — input is HLG-encoded Rec.2020 (BT.2100); the inverse HLG OETF is applied to get scene-linear light.\nlinear — input is already scene-linear (Rec.709 primaries); written through unchanged. Use this for renderer/compositor output.\nlinear ACEScg — input is already scene-linear ACEScg (AP1 / D60); written through unchanged with ACEScg chromaticities.",
+                        "advanced": true,
+                        "default": "sRGB",
+                        "multiselect": false,
+                        "options": [
+                          "sRGB",
+                          "HDR",
+                          "linear",
+                          "linear ACEScg"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "key": "avif",
+                "inputs": {
+                  "required": {
+                    "bit_depth": [
+                      "COMBO",
+                      {
+                        "tooltip": "Auto uses 8-bit YUV420 for sRGB and 10-bit YUV420 for HDR.",
+                        "advanced": true,
+                        "default": "auto",
+                        "multiselect": false,
+                        "options": [
+                          "auto",
+                          "8-bit YUV420",
+                          "10-bit YUV420"
+                        ]
+                      }
+                    ],
+                    "input_color_space": [
+                      "COMBO",
+                      {
+                        "tooltip": "Colorspace of the input images. HDR selects BT.2020/HLG and HDR PQ selects BT.2020/PQ.",
+                        "advanced": true,
+                        "default": "sRGB",
+                        "multiselect": false,
+                        "options": [
+                          "sRGB",
+                          "HDR",
+                          "HDR PQ"
+                        ]
+                      }
+                    ],
+                    "crf": [
+                      "INT",
+                      {
+                        "tooltip": "Lower values produce higher quality and larger files.",
+                        "advanced": true,
+                        "default": 18,
+                        "min": 1,
+                        "max": 63
+                      }
+                    ],
+                    "save_mode": [
+                      "COMFY_DYNAMICCOMBO_V3",
+                      {
+                        "display_name": "save mode",
+                        "options": [
+                          {
+                            "key": "still images",
+                            "inputs": {
+                              "required": {}
+                            }
+                          },
+                          {
+                            "key": "animated",
+                            "inputs": {
+                              "required": {
+                                "fps": [
+                                  "FLOAT",
+                                  {
+                                    "default": 6.0,
+                                    "min": 0.01,
+                                    "max": 1000.0,
+                                    "step": 0.01
+                                  }
+                                ],
+                                "loop_count": [
+                                  "INT",
+                                  {
+                                    "tooltip": "Number of times to loop the animation. 0 loops forever.",
+                                    "advanced": true,
+                                    "default": 0,
+                                    "min": 0,
+                                    "max": 1000
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "hidden": {
+        "prompt": [
+          "PROMPT"
+        ],
+        "extra_pnginfo": [
+          "EXTRA_PNGINFO"
+        ]
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "images"
+    ]
+  },
+  "SaveImageDataSetToFolder": {
+    "display_name": "Save Image (to Folder) (DEPRECATED)",
+    "category": "image",
+    "input": {
+      "required": {
+        "images": [
+          "IMAGE",
+          {
+            "tooltip": "List of images to save."
+          }
+        ],
+        "folder_name": [
+          "STRING",
+          {
+            "tooltip": "Name of the folder to save images to (inside output directory).",
+            "default": "dataset",
+            "multiline": false
+          }
+        ],
+        "filename_prefix": [
+          "STRING",
+          {
+            "tooltip": "Prefix for saved image filenames.",
+            "advanced": true,
+            "default": "image",
+            "multiline": false
+          }
+        ],
+        "mode": [
+          "COMBO",
+          {
+            "tooltip": "Whether to overwrite existing files or increment filenames to avoid overwriting.",
+            "default": "overwrite",
+            "multiselect": false,
+            "options": [
+              "overwrite",
+              "increment"
+            ]
+          }
+        ]
+      },
+      "hidden": {
+        "prompt": [
+          "PROMPT"
+        ],
+        "extra_pnginfo": [
+          "EXTRA_PNGINFO"
+        ]
+      }
+    },
+    "output": [],
+    "output_is_list": [],
+    "output_name": []
+  },
+  "SaveImageTextDataSetToFolder": {
+    "display_name": "Save Image-Text (to Folder)",
+    "category": "image",
+    "input": {
+      "required": {
+        "images": [
+          "IMAGE",
+          {
+            "tooltip": "List of images to save."
+          }
+        ],
+        "folder_name": [
+          "STRING",
+          {
+            "tooltip": "Name of the folder to save images to (inside output directory).",
+            "default": "dataset",
+            "multiline": false
+          }
+        ],
+        "filename_prefix": [
+          "STRING",
+          {
+            "tooltip": "Prefix for saved image filenames.",
+            "advanced": true,
+            "default": "image",
+            "multiline": false
+          }
+        ],
+        "mode": [
+          "COMBO",
+          {
+            "tooltip": "Whether to overwrite existing files or increment filenames to avoid overwriting.",
+            "default": "overwrite",
+            "multiselect": false,
+            "options": [
+              "overwrite",
+              "increment"
+            ]
+          }
+        ]
+      },
+      "optional": {
+        "texts": [
+          "STRING",
+          {
+            "tooltip": "List of text captions to save.",
+            "forceInput": true,
+            "multiline": false
+          }
+        ]
+      },
+      "hidden": {
+        "prompt": [
+          "PROMPT"
+        ],
+        "extra_pnginfo": [
+          "EXTRA_PNGINFO"
+        ]
+      }
+    },
+    "output": [],
+    "output_is_list": [],
+    "output_name": []
+  },
+  "SaveImageWebsocket": {
+    "display_name": "Save Image (Websocket)",
+    "category": "image",
+    "input": {
+      "required": {
+        "images": [
+          "IMAGE"
+        ]
+      }
+    },
+    "output": [],
+    "output_is_list": [],
+    "output_name": []
+  },
+  "UNETLoader": {
+    "display_name": "Load Diffusion Model",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "unet_name": [
+          [
+            "flux1-fill-dev-fp8.safetensors"
+          ]
+        ],
+        "weight_dtype": [
+          [
+            "default",
+            "fp8_e4m3fn",
+            "fp8_e4m3fn_fast",
+            "fp8_e5m2"
+          ],
+          {
+            "advanced": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "MODEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "MODEL"
+    ]
+  },
+  "VAEDecode": {
+    "display_name": "VAE Decode",
+    "category": "model/latent",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {
+            "tooltip": "The latent to be decoded."
+          }
+        ],
+        "vae": [
+          "VAE",
+          {
+            "tooltip": "The VAE model used for decoding the latent."
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "IMAGE"
+    ]
+  },
+  "VAEDecodeAudio": {
+    "display_name": "VAE Decode Audio",
+    "category": "model/latent",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {}
+        ],
+        "vae": [
+          "VAE",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "AUDIO"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "AUDIO"
+    ]
+  },
+  "VAEDecodeAudioTiled": {
+    "display_name": "VAE Decode Audio (Tiled)",
+    "category": "model/latent",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {}
+        ],
+        "vae": [
+          "VAE",
+          {}
+        ],
+        "tile_size": [
+          "INT",
+          {
+            "default": 512,
+            "min": 32,
+            "max": 8192,
+            "step": 8
+          }
+        ],
+        "overlap": [
+          "INT",
+          {
+            "default": 64,
+            "min": 0,
+            "max": 1024,
+            "step": 8
+          }
+        ]
+      }
+    },
+    "output": [
+      "AUDIO"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "AUDIO"
+    ]
+  },
+  "VAEDecodeHunyuan3D": {
+    "display_name": "Hunyuan 3D VAE Decode",
+    "category": "model/latent/hunyuan 3d",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {}
+        ],
+        "vae": [
+          "VAE",
+          {}
+        ],
+        "num_chunks": [
+          "INT",
+          {
+            "advanced": true,
+            "default": 8000,
+            "min": 1000,
+            "max": 500000
+          }
+        ],
+        "octree_resolution": [
+          "INT",
+          {
+            "advanced": true,
+            "default": 256,
+            "min": 16,
+            "max": 512
+          }
+        ]
+      }
+    },
+    "output": [
+      "VOXEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "VOXEL"
+    ]
+  },
+  "VAEDecodeTiled": {
+    "display_name": "VAE Decode (Tiled)",
+    "category": "model/latent",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT"
+        ],
+        "vae": [
+          "VAE"
+        ],
+        "tile_size": [
+          "INT",
+          {
+            "default": 512,
+            "min": 64,
+            "max": 4096,
+            "step": 32,
+            "advanced": true
+          }
+        ],
+        "overlap": [
+          "INT",
+          {
+            "default": 64,
+            "min": 0,
+            "max": 4096,
+            "step": 32,
+            "advanced": true
+          }
+        ],
+        "temporal_size": [
+          "INT",
+          {
+            "default": 64,
+            "min": 8,
+            "max": 4096,
+            "step": 4,
+            "tooltip": "Only used for video VAEs: Amount of frames to decode at a time.",
+            "advanced": true
+          }
+        ],
+        "temporal_overlap": [
+          "INT",
+          {
+            "default": 8,
+            "min": 4,
+            "max": 4096,
+            "step": 4,
+            "tooltip": "Only used for video VAEs: Amount of frames to overlap.",
+            "advanced": true
+          }
+        ]
+      }
+    },
+    "output": [
+      "IMAGE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "IMAGE"
+    ]
+  },
+  "VAEDecodeTripoSplat": {
+    "display_name": "TripoSplat Decode",
+    "category": "model/latent/triposplat",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {}
+        ],
+        "vae": [
+          "VAE",
+          {
+            "tooltip": "TripoSplat VAE decoder"
+          }
+        ],
+        "num_gaussians": [
+          "INT",
+          {
+            "tooltip": "Number of gaussians to produce (rounded to a multiple of 32). 262144 matches the octree's point density; higher oversamples the same points (denser, but no new detail) and costs proportionally more VRAM/time.",
+            "default": 262144,
+            "min": 32768,
+            "max": 1048576,
+            "step": 32
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "tooltip": "Seeds the octree point sampler (global RNG) for deterministic decodes.",
+            "default": 0,
+            "min": 0,
+            "max": 18446744073709551615
+          }
+        ]
+      }
+    },
+    "output": [
+      "SPLAT"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "splat"
+    ]
+  },
+  "VAELoader": {
+    "display_name": "Load VAE",
+    "category": "model/loaders",
+    "input": {
+      "required": {
+        "vae_name": [
+          [
+            "ae.safetensors",
+            "pixel_space"
+          ]
+        ]
+      }
+    },
+    "output": [
+      "VAE"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "VAE"
+    ]
+  },
+  "VaeDecodeShapeTrellis": {
+    "display_name": "Trellis2 VAE Decode Shape",
+    "category": "model/latent/trellis",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {}
+        ],
+        "vae": [
+          "VAE",
+          {}
+        ]
+      }
+    },
+    "output": [
+      "MESH",
+      "SHAPE_SUBDIVIDES"
+    ],
+    "output_is_list": [
+      false,
+      false
+    ],
+    "output_name": [
+      "mesh",
+      "shape_subdivides"
+    ]
+  },
+  "VaeDecodeStructureTrellis2": {
+    "display_name": "Trellis2 VAE Decode Structure",
+    "category": "model/latent/trellis",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {}
+        ],
+        "vae": [
+          "VAE",
+          {}
+        ],
+        "resolution": [
+          "COMBO",
+          {
+            "default": "32",
+            "multiselect": false,
+            "options": [
+              "32",
+              "64"
+            ]
+          }
+        ]
+      }
+    },
+    "output": [
+      "VOXEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "voxel"
+    ]
+  },
+  "VaeDecodeTextureTrellis": {
+    "display_name": "Trellis2 VAE Decode Texture",
+    "category": "model/latent/trellis",
+    "input": {
+      "required": {
+        "samples": [
+          "LATENT",
+          {}
+        ],
+        "vae": [
+          "VAE",
+          {}
+        ],
+        "shape_subdivides": [
+          "SHAPE_SUBDIVIDES",
+          {
+            "tooltip": "Shape information used to guide higher-detail reconstruction during decoding. Helps preserve structure consistency at higher resolutions."
+          }
+        ]
+      }
+    },
+    "output": [
+      "VOXEL"
+    ],
+    "output_is_list": [
+      false
+    ],
+    "output_name": [
+      "voxel_colors"
+    ]
+  }
+}

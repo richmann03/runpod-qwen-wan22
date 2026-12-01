@@ -1,0 +1,8 @@
+.env
+.env.*
+.venv/
+.agents/
+**/__pycache__/
+*.pyc
+*.log
+docs/object_info.json
