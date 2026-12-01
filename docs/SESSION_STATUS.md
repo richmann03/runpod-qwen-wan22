@@ -1,6 +1,6 @@
 # Projektstatus & Session-Handoff (`runpod-flux-inpaint`)
 
-Stand: **2026-12-01 08:40 CET**
+Stand: **2026-12-01 19:45 CET** *(Code-Stand: Commit `2d9a3fe` auf `origin/main`)*
 
 ---
 
@@ -8,65 +8,72 @@ Stand: **2026-12-01 08:40 CET**
 
 | Ressource | Name | ID | Details & Status | Kosten |
 | --- | --- | --- | --- | --- |
-| **Network Volume** | `flux-anatomy-vol` | `346fbhbssq` | `EU-RO-1` (`EUROPE`), **`120 GB`** (vergrößert von 70 GB), `STANDARD` | `~$0.07/GB/Mo` (≈ **`~$8.40/Monat`**, läuft bis zur Löschung) |
-| **Custom Template** | `flux-anatomy-inpaint` | `3821ev15kg` | `runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04`, Disk `20 GB`, Ports `7860/http`, `8188/http`, `8888/http`, `22/tcp`, `startJupyter: true`, `startSsh: true`, `allowedCudaVersions: ["12.8","12.9","13.0","13.1","13.2"]`, Autostart `rm -f /workspace/logs/*.pid; [ -x /workspace/start.sh ] && /workspace/start.sh & exec /start.sh` | `$0.00` |
-| **Aktueller Pod (Stand 08:40)** | `qwen-wan22-pod` | `97zxjf2uk5plql` | `NVIDIA RTX PRO 4500 Blackwell` (32 GB), `EU-RO-1`, Host-CUDA `13.2` — in neuer Session per `list-pods` prüfen! | **`$0.72/hr`** solange aktiv |
+| **Custom Template** | `qwen-wan22-auto` | `7p1u24a455` | Image `ghcr.io/richmann03/runpod-qwen-wan22:v1` *(public GHCR, automatischer CI-Build bei Push auf `main`)*, Container-Disk `120 GB`, Mounts `{}` (kein Volume-Mount nötig), Ports `7860/http`, `8188/http`, `8888/http`, `22/tcp`, `startJupyter: true`, `startSsh: true`, CUDA `12.8–13.2`, Env `CIVITAI_API_KEY={{ RUNPOD_SECRET_CIVITAI_API_KEY }}`, `HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}` | `$0.00` *(Container-Disk beim laufenden Pod `~$0.017/hr`)* |
+| **Account Secrets** | `CIVITAI_API_KEY` / `HF_TOKEN` | `00d0rqg54r` / `i7feupoosi` | Verschlüsselte Account-Secrets (`write-only`) für automatische Modell- & LoRA-Downloads | `$0.00` |
+| **Network Volumes** | — | — | `0` Volumes (`flux-anatomy-vol` / `346fbhbssq` in `EU-RO-1` gelöscht) | **`$0.00/Monat`** |
+| **Legacy-Template** | `flux-anatomy-inpaint` | `3821ev15kg` | Altes Volume-Template (`runpod/pytorch:2.4.0-...`), ersetzt durch `qwen-wan22-auto` (`7p1u24a455`) | `$0.00` |
+| **Pod (zuletzt `RUNNING` am 01.12. 19:41)** | `conservation_jade_dinosaur` | `5jc1b2xpca9dgv` | `NVIDIA A40` (`EU-SE-1`, Secure Cloud, Host-CUDA `13.2`, Container-Disk `120 GB`, Template `7p1u24a455`, Live-Code `2d9a3fe`) — in neuer Session immer per `list-pods` prüfen! | **`$0.59/hr`** *(+ `~$0.017/hr` Disk solange aktiv)* |
 
-### Start im Browser ohne Antigravity (Runpod-Console)
-1. **Storage → Network Volumes → `flux-anatomy-vol` (`346fbhbssq`) → Deploy**
-2. GPU in **`EU-RO-1`** wählen:
-   - Für **Qwen-Image-2.1 BF16** + **Wan 2.2 I2V 14B**: **`RTX PRO 4500` (32 GB)** (oder `RTX 5090`)
-   - Für **Qwen-Image-2.1 INT8** + **Wan 2.2 I2V 14B**: 24-GB-GPU (`RTX PRO 4000`, `RTX 4090`, `L4`)
-3. **Wichtig:** Oben auf **Change Template → My Templates → `flux-anatomy-inpaint`** (`3821ev15kg`) umstellen (Runpod setzt sonst auf das Standard-PyTorch-Template zurück).
-4. **Deploy On-Demand** klicken, nach **Running** ca. **2–3 Minuten** warten (ComfyUI lädt `/workspace/venv` vom Volume und startet danach automatisch die Gradio Web-UI).
+### Selbststart im Browser (ohne Antigravity & ohne Network Volume)
+1. **https://console.runpod.io/deploy** öffnen (`Network Volume` leer lassen).
+2. Oben rechts **Change Template → My templates → `qwen-wan22-auto`** (`7p1u24a455`) wählen.
+3. **Beliebige verfügbare GPU ≥ 32 GB VRAM** wählen (günstige Basis: `NVIDIA A40`; deutlich schneller: `NVIDIA L40`, `L40S`, `RTX 6000 Ada` oder `RTX 5090`). `Total disk: 120 GB` ist bereits gesetzt, keine Mount-Warnung → **Deploy Pod**.
+4. **Gesamtstartzeit ca. 4–8 Minuten** (1–3 Min. Image-Pull/Boot, 3–5 Min. Auto-Download nach `/workspace/ComfyUI/models/`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`; beim ersten Auto-Maske-Lauf einmalig +20–40 Sek. für Florence-2/SAM2).
 5. Unter **Connect** öffnen: **Port `7860`** (Gradio Web-UI), **Port `8188`** (ComfyUI), **Port `8888`** (JupyterLab).
-6. Nach Nutzung Pod unter **Pods → Terminate** beenden (`flux-anatomy-vol` bleibt vollständig erhalten).
+6. **Terminate statt Stop:** Da bewusst kein Network Volume (`mounts: {}`) gemountet wird, setzt **Stop** die `120 GB` Container-Disk ohnehin zurück und bindet den Pod fest an eine Host-GPU. Deshalb zuerst gewünschte Outputs herunterladen, danach **Pods → Terminate** → sofort **`$0.00/hr`** und **`$0.00/Monat`**.
 
 ---
 
-## 2. Lokale Dateien (`c:\Users\richa\Projekte\runpod-flux-inpaint`)
+## 2. GitHub, Custom Image & Container-Struktur
+
+- **GitHub-Repository:** `https://github.com/richmann03/runpod-qwen-wan22` (Branch `main`)
+- **GitHub Actions CI:** `.github/workflows/build-image.yml` → baut `linux/amd64` und pusht nach `ghcr.io/richmann03/runpod-qwen-wan22:v1`
+- **Container-Layout (im Image unter `/opt`, Modelle/Outputs auf `/workspace`):**
+  - `/opt/uv`, `/opt/python` (Python `3.11`), `/opt/venv` (`torch==2.11.0+cu128`, `gradio>=5.0.0`, `huggingface_hub`, `hf_xet`)
+  - `/opt/ComfyUI` inkl. `ComfyUI-Manager`, `rgthree-comfy`, `ComfyUI-Florence2` und `ComfyUI-segment-anything-2`
+  - `/opt/app/webui/app.py`, `/opt/app/workflows/{qwen_21_edit_api.json,qwen_21_contour_inpaint_api.json,wan22_i2v_api.json}`
+  - `/opt/app/{download_models.py,boot.sh,entrypoint.sh}` (`entrypoint.sh` startet `boot.sh &` und `exec /start.sh` für SSH & JupyterLab; `boot.sh` legt u. a. `/workspace/ComfyUI/models/{LLM,sam2}` an)
+  - Symlinks beim Boot: `/opt/ComfyUI/{models,output,input}` → `/workspace/ComfyUI/models`, `/workspace/output`, `/workspace/input`
+
+---
+
+## 3. Lokale Dateien (`c:\Users\richa\Projekte\runpod-flux-inpaint`)
 
 - `GEMINI.md` — Verbindliche Projektregeln **(a)** bis **(g)**
-- `workflows/qwen_21_edit_api.json` — Validierter API-Workflow für Qwen-Image-2.1 (BF16/INT8, `LoraLoader` mit `strength_clip=0.0`, `QwenImage21Cache`, `CFGNorm`, `TextEncodeQwenImage21` mit Autogrow `images.image_1`/`images.image_2`, `KSampler`, `VAEDecode`, `SaveImage`)
-- `workflows/wan22_i2v_api.json` — Validierter Dual-Expert-API-Workflow für Wan 2.2 I2V 14B FP8 (High-Noise + Low-Noise `UNETLoader` + optionale 4-Step Lightning `LoraLoaderModelOnly`, `ModelSamplingSD3` Shift `5.0`, `WanImageToVideo`, 2× `KSamplerAdvanced`, `VAEDecode`, `CreateVideo` 16 FPS, `SaveVideo` H.264 MP4)
-- `webui/app.py` — Gradio Studio für **Qwen-Image-2.1 (Bild-Edit / T2I)** (Standard beim Start) und **Wan 2.2 I2V 14B (Bild → Video)**:
-  - FLUX.1-Fill komplett entfernt
-  - Automatischer VRAM-Unload per `POST http://127.0.0.1:8188/free` (`{"unload_models": true, "free_memory": true}`) bei jedem Modell- und UNET-Wechsel
-  - Qwen-Panel: BF16/INT8-Dropdown, **Fotorealismus-Boost** (Hautporen-/Filmgrain-Cues + Anti-Plastik-Negativ-Prompt), 1-Klick-Presets (**Turbo 8-Step CFG 1.0** vs. **Max-Qualität 35-Step CFG 3.5 + CFGNorm 1.0**), Sampler/Scheduler (`res_multistep`/`beta` etc.), 2 LoRA-Slots, optionales 2. Referenzbild (`<image2>`)
-  - 1-Klick-Button **`Letztes Qwen-Bild → Wan 2.2 I2V übernehmen`**
-  - Wan-2.2-Panel: `Lightning 4-Step` (~60–90 s, CFG `1.0`) vs. `Qualität 20-Step` (CFG `3.5`), Dauer `2.0–5.0 s`, seitenverhältniserhaltende Auflösung (`Auto 480p` / `Auto 720p` / Fixformate), `gr.Video`-Player (H.264 MP4), optionale High-/Low-Noise-Zusatz-LoRAs
-- `docs/qwen21_nodes_filtered.json` — Gefilterte Node-Schemas für Qwen-Image-2.1 (niemals `docs/object_info.json` komplett lesen!)
-- `scripts/start.sh` (`LF`) — Autostart für ComfyUI (`8188`), Gradio Web-UI (`7860`) und JupyterLab (`8888`)
+- `Dockerfile`, `.dockerignore`, `.github/workflows/build-image.yml` — Image-Rezept & GHCR-Pipeline
+- `docker/download_models.py`, `docker/boot.sh`, `docker/entrypoint.sh` — Auto-Download & Container-Start (`LF`)
+- `webui/app.py` — Gradio Studio (`7860`, Commit `2d9a3fe`) für **Qwen-Image-2.1 (Bild-Edit / T2I)**, **Qwen-Image-2.1 (Kontur- & Falten-Inpaint)** und **Wan 2.2 I2V 14B (Bild → Video)** inkl. Florence-2/SAM2-Auto-Maske, 4 Inpaint-Presets (Kleidung, Anatomie/Haut, Durchscheinend, Durchscheinend Pass 2), Live-Fortschrittsbalken + ETA (`/ws`), `latest_result_out` Direkt-PNG-Ausgabe und Gradio-6-`ImageEditor`-Workaround (regulärer Bild-Upload im Auto-Modus)
+- `workflows/qwen_21_edit_api.json`, `workflows/qwen_21_contour_inpaint_api.json`, `workflows/wan22_i2v_api.json` — Gegen `/object_info` validierte API-Workflows
+- `docs/qwen21_nodes_filtered.json` — Gefilterte Node-Schemas für Qwen-Image-2.1 (niemals `docs/object_info.json` komplett laden!)
+- `docs/wan22_loras_installed.md` — Übersicht & Stärke-Budgets der 5 kuratierten Wan-2.2-LoRAs
+- `scripts/start.sh`, `scripts/setup_qwen_wan22.sh`, `scripts/download_wan22_loras_remote.py` — Manuelle Pod-Setup-Skripte (Backup)
 
 ---
 
-## 3. Deployed State auf `/workspace` (Volume `346fbhbssq`, `120 GB`, Belegung ~81 GB)
+## 4. Automatisch geladene Modelle (`/workspace/ComfyUI/models/`)
 
-- **ComfyUI:** Commit `e3ab66c` (nativ mit `TextEncodeQwenImage21`, `QwenImage21Cache`, `CFGNorm`, `WanImageToVideo`, `CreateVideo`, `SaveVideo`)
-- **Synchronisiert auf `/workspace`:**
-  - `/workspace/start.sh`, `/workspace/webui/app.py`
-  - `/workspace/workflows/qwen_21_edit_api.json`, `/workspace/workflows/wan22_i2v_api.json`
-  - `/workspace/docs/qwen21_nodes_filtered.json`, `/workspace/docs/wan22_nodes_filtered.json`
-- **Installierte Modelle (`/workspace/ComfyUI/models/`) — FLUX vollständig gelöscht:**
-  - **Qwen-Image-2.1:**
-    - `diffusion_models/qwen_image_2.1_bf16.safetensors` (`14.23 GB`)
-    - `diffusion_models/qwen_image_2.1_int8_convrot.safetensors` (`7.26 GB`)
-    - `text_encoders/qwen3vl_8b_int8_convrot.safetensors` (`9.35 GB`)
-    - `vae/qwen_image_2.1_vae_bf16.safetensors` (`0.68 GB`)
-    - `loras/chatrlabs-omni-lora-v0.1-bf16.safetensors` (`0.67 GB`)
-    - `loras/chatrlabs-omni-turbo-8step-fp32.safetensors` (`0.67 GB`)
-  - **Wan 2.2 I2V 14B FP8:**
-    - `diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors` (`14.29 GB`)
-    - `diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors` (`14.29 GB`)
-    - `text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors` (`6.74 GB`)
-    - `vae/wan_2.1_vae.safetensors` (`0.25 GB`)
-    - `loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors` (`1.23 GB`)
-    - `loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors` (`1.23 GB`)
+- **Qwen-Image-2.1 (6 Dateien von HF):**
+  - `diffusion_models/qwen_image_2.1_bf16.safetensors` (`14.23 GB`)
+  - `diffusion_models/qwen_image_2.1_int8_convrot.safetensors` (`7.26 GB`)
+  - `text_encoders/qwen3vl_8b_int8_convrot.safetensors` (`9.35 GB`)
+  - `vae/qwen_image_2.1_vae_bf16.safetensors` (`0.68 GB`)
+  - `loras/chatrlabs-omni-lora-v0.1-bf16.safetensors` (`0.67 GB`)
+  - `loras/chatrlabs-omni-turbo-8step-fp32.safetensors` (`0.67 GB`)
+- **Wan 2.2 I2V 14B FP8 (6 Dateien von HF):**
+  - `diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors` (`14.29 GB`)
+  - `diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors` (`14.29 GB`)
+  - `text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors` (`6.74 GB`)
+  - `vae/wan_2.1_vae.safetensors` (`0.25 GB`)
+  - `loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors` (`1.23 GB`)
+  - `loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors` (`1.23 GB`)
+- **5 kuratierte Wan-2.2-Civitai-LoRAs (`loras/wan22/{high,low}/`):**
+  - `wan22/high/DR34ML4Y_I2V_14B_HIGH_V2.safetensors`, `wan22/high/BounceHighWan2_2.safetensors`
+  - `wan22/low/DR34ML4Y_I2V_14B_LOW_V2.safetensors`, `wan22/low/Wan2.2-I2V-Low-MysticXXX.safetensors`, `wan22/low/W25_Realistic_I2V_LOW_v2.safetensors`
 
 ---
 
-## 4. Einstieg für eine neue Session
+## 5. Einstieg für eine neue Session
 
 1. Zuerst `docs/SESSION_STATUS.md` lesen (nicht `docs/object_info.json` komplett laden!).
-2. Per Runpod-MCP (`list-pods`) prüfen, ob Pod `97zxjf2uk5plql` noch läuft.
+2. Per Runpod-MCP (`list-pods`) prüfen, ob noch Pods laufen.
 3. Alle schreibenden/kostenpflichtigen Runpod-Calls und Remote-Befehle strikt gemäß `GEMINI.md` erst nach Freigabe ausführen.

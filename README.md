@@ -1,49 +1,50 @@
 # Runpod Qwen-Image-2.1 & Wan 2.2 I2V 14B Studio
 
-Persistentes ComfyUI- + Gradio-Web-UI-Setup auf einem Runpod Network Volume (`/workspace`) für:
-1. **Qwen-Image-2.1** (fotorealistisches Bild-Editing, Multi-Referenz-Editing und Text-to-Image, BF16 & INT8, inkl. Uncensored Omni LoRA & 8-Step Turbo LoRA)
-2. **Wan 2.2 I2V 14B FP8** (Image-to-Video mit 4-Step Lightning-Modus oder 20-Step Qualitätsmodus, direkter 1-Klick-Übergabe aus Qwen-Image-2.1 und H.264-MP4-Ausgabe)
+Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit ComfyUI + Gradio-Web-UI für:
+1. **Qwen-Image-2.1** (fotorealistisches Bild-Editing, Kontur-/Falten-Inpaint, Multi-Referenz-Editing und Text-to-Image, BF16 & INT8, inkl. Uncensored Omni LoRA & 8-Step Turbo LoRA)
+2. **Wan 2.2 I2V 14B FP8** (Image-to-Video mit 4-Step Lightning-Modus oder 20-Step Qualitätsmodus, direkter 1-Klick-Übergabe aus Qwen-Image-2.1, 5 kuratierten Anatomie-/Physik-/Realismus-LoRAs und H.264-MP4-Ausgabe)
 
 ---
 
-## 1. Runpod-Infrastruktur
+## 1. Runpod-Infrastruktur (ohne Network Volume)
 
 | Ressource | Name | ID | Konfiguration | Kosten |
 | --- | --- | --- | --- | --- |
-| **Network Volume** | `flux-anatomy-vol` | `346fbhbssq` | `EU-RO-1`, `120 GB`, `STANDARD`, Mount `/workspace` (Belegung ~81 GB) | ~`$8.40/Monat` (`~$0.07/GB/Mo`) |
-| **Custom Template** | `flux-anatomy-inpaint` | `3821ev15kg` | Image `runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04`, Container-Disk `20 GB`, CUDA `12.8–13.2`, Ports `7860/http`, `8188/http`, `8888/http`, `22/tcp`, `startJupyter: true`, `startSsh: true` | `$0.00` |
-| **Template-Autostart** | — | — | `rm -f /workspace/logs/*.pid; [ -x /workspace/start.sh ] && /workspace/start.sh & exec /start.sh` | — |
+| **Custom Template** | `qwen-wan22-auto` | `7p1u24a455` | Image `ghcr.io/richmann03/runpod-qwen-wan22:v1`, Container-Disk `120 GB`, Mounts `{}`, CUDA `12.8–13.2`, Ports `7860/http`, `8188/http`, `8888/http`, `22/tcp`, `startJupyter: true`, `startSsh: true`, Env `CIVITAI_API_KEY={{ RUNPOD_SECRET_CIVITAI_API_KEY }}`, `HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}` | `$0.00` *(Disk beim laufenden Pod `~$0.017/hr`)* |
+| **Account Secrets** | `CIVITAI_API_KEY`, `HF_TOKEN` | `00d0rqg54r`, `i7feupoosi` | Verschlüsselte Runpod-Secrets für automatische Downloads | `$0.00` |
+| **Network Volumes** | — | — | Keine benötigt (`$0.00/Monat` Fixkosten) | `$0.00/Mo` |
 
 ### Pod selbstständig im Browser starten (`https://console.runpod.io`)
-1. **Storage → Network Volumes → `flux-anatomy-vol` (`346fbhbssq`) → Deploy**
-2. **GPU in `EU-RO-1` wählen:**
-   - **32 GB+ VRAM (empfohlen für Qwen BF16 + Wan 2.2):** `RTX PRO 4500` (~`$0.72/hr`) oder `RTX 5090`
-   - **24 GB VRAM (Qwen INT8 + Wan 2.2):** `RTX PRO 4000` (~`$0.57/hr`), `RTX 4090` (~`$0.89/hr`), `L4`
-3. **Wichtig:** Oben auf **Change Template → My Templates → `flux-anatomy-inpaint` (`3821ev15kg`)** umstellen (Runpod setzt sonst auf das Standard-PyTorch-Template zurück).
-4. **Deploy On-Demand** klicken.
-5. Nach Status **Running** ca. **2–3 Minuten** warten (ComfyUI lädt `/workspace/venv` vom Volume und startet erst danach automatisch die Gradio Web-UI).
+1. **Pods → Deploy** öffnen (`Network Volume` leer lassen).
+2. Oben auf **Change Template → My templates → `qwen-wan22-auto` (`7p1u24a455`)** umstellen.
+3. **Beliebige GPU ≥ 32 GB VRAM** in einem beliebigen Data Center wählen. `Total disk: 120 GB` ist bereits vorkonfiguriert.
+   - **Günstig (Basis):** `NVIDIA A40` (`48 GB`, ~$0.59/hr Secure / ~$0.35/hr Community).
+   - **Deutlich schneller:** `NVIDIA L40` (`48 GB`, ~$0.82/hr Secure), `NVIDIA L40S` / `RTX 6000 Ada` (`48 GB`, ~$1.09/hr Secure) oder **`RTX 5090`** (`32 GB`, ~$1.39/hr Secure / ~$0.69/hr Community, bestes Tempo/€).
+4. **Deploy Pod** klicken.
+5. **Gesamtstartzeit ca. 4–8 Minuten** (1–3 Min. Image-Pull & Container-Boot, 3–5 Min. automatischer Modell-Download nach `/workspace/ComfyUI/models/`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`). Beim allerersten Einsatz der Auto-Maske auf einem frischen Pod werden Florence-2 und SAM2 einmalig nachgeladen (+20–40 Sek.).
 6. Im Pod auf **Connect** klicken:
-   - **Port `7860` (HTTP):** Gradio Studio Web-UI *(bei `502` noch 30 s warten und `F5` drücken)*
+   - **Port `7860` (HTTP):** Gradio Studio Web-UI *(während des Modell-Downloads zunächst `502`, nach Abschluss einfach `F5` drücken)*
    - **Port `8188` (HTTP):** ComfyUI direkt
-   - **Port `8888` (HTTP):** JupyterLab (z. B. zum Hochladen neuer LoRAs)
-7. **Nach der Nutzung:** Unter **Pods → Terminate** beenden → GPU-Kosten stoppen sofort (`$0.00/hr`), alle Daten auf `/workspace` bleiben erhalten.
+   - **Port `8888` (HTTP):** JupyterLab (z. B. zum Herunterladen aus `/workspace/output` oder Hochladen eigener LoRAs)
+7. **Terminate statt Stop:** Da bewusst kein Network Volume (`mounts: {}`) verwendet wird, setzt **Stop** die `120 GB` Container-Disk ohnehin zurück und bindet den Pod fest an eine einzelne Host-GPU. Nach der Nutzung gewünschte Outputs herunterladen und den Pod über **Pods → Terminate** beenden → laufende Kosten stoppen sofort auf **`$0.00/hr`** und **`$0.00/Monat`**.
 
 ---
 
-## 2. Projekt- & Server-Struktur
+## 2. Projekt- & Container-Struktur
 
-| Lokal (`runpod-flux-inpaint/`) | Auf dem Pod (`/workspace/`) | Zweck |
+| Lokal (`runpod-flux-inpaint/`) | Im Container (`/opt/` & `/workspace/`) | Zweck |
 | --- | --- | --- |
-| `webui/app.py` | `/workspace/webui/app.py` | Gradio Web-UI (Port `7860`), Modell-Umschalter, VRAM-`/free`, Presets, Qwen→Wan-Übergabe |
-| `workflows/qwen_21_edit_api.json` | `/workspace/workflows/qwen_21_edit_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 |
-| `workflows/wan22_i2v_api.json` | `/workspace/workflows/wan22_i2v_api.json` | ComfyUI-API-Workflow für Wan 2.2 I2V 14B |
-| `scripts/start.sh` | `/workspace/start.sh` | Startet ComfyUI (`8188`), wartet auf Readiness, startet Gradio (`7860`) und JupyterLab (`8888`) |
-| `scripts/bootstrap_volume.sh` | `/workspace/bootstrap_volume.sh` | Initiales Volume-Setup (`uv`, Python `3.11`, `/workspace/venv` mit `torch 2.11+cu128`, ComfyUI) |
-| `docs/qwen21_nodes_filtered.json` | `/workspace/docs/qwen21_nodes_filtered.json` | Gefilterte `/object_info`-Node-Schemas (Qwen) |
-| — | `/workspace/docs/wan22_nodes_filtered.json` | Gefilterte `/object_info`-Node-Schemas (Wan 2.2) |
-| — | `/workspace/logs/` | `start.log`, `comfyui.log`, `webui.log`, `*.pid` |
-
-> **ComfyUI-Stand:** `/workspace/ComfyUI` auf Commit `e3ab66c` (alle Qwen-2.1- und Wan-2.2-Nodes sind nativ enthalten).
+| `Dockerfile` / `.dockerignore` | `/opt/uv`, `/opt/python`, `/opt/venv`, `/opt/ComfyUI` | Python `3.11`, `torch 2.11+cu128`, ComfyUI, `ComfyUI-Manager`, `rgthree-comfy`, `ComfyUI-Florence2`, `ComfyUI-segment-anything-2` |
+| `.github/workflows/build-image.yml` | — | Baut automatisch `ghcr.io/richmann03/runpod-qwen-wan22:v1` (`linux/amd64`) bei Push auf `main` |
+| `docker/entrypoint.sh` & `docker/boot.sh` | `/opt/app/entrypoint.sh`, `/opt/app/boot.sh` | Startet SSH/Jupyter (`/start.sh`), legt `/workspace/ComfyUI/models/{...,LLM,sam2}` an, verlinkt `/opt/ComfyUI/{models,output,input}` → `/workspace/`, startet Auto-Download, ComfyUI (`8188`) & Gradio (`7860`) |
+| `docker/download_models.py` | `/opt/app/download_models.py` | Atomarer Download der HF-Modelle & 5 Civitai-LoRAs (abschaltbar per `DOWNLOAD_QWEN=0` / `DOWNLOAD_WAN22=0` / `DOWNLOAD_CIVITAI_LORAS=0`) |
+| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): Modell-Umschalter, VRAM-`/free`, Florence-2/SAM2-Auto-Maske, 4 Kontur-Inpaint-Presets (inkl. Durchscheinend), Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
+| `workflows/qwen_21_edit_api.json` | `/opt/app/workflows/qwen_21_edit_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 |
+| `workflows/qwen_21_contour_inpaint_api.json` | `/opt/app/workflows/qwen_21_contour_inpaint_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 Kontur- & Falten-Inpaint |
+| `workflows/wan22_i2v_api.json` | `/opt/app/workflows/wan22_i2v_api.json` | ComfyUI-API-Workflow für Wan 2.2 I2V 14B |
+| `docs/wan22_loras_installed.md` | — | Übersicht & Stärke-Budgets der 5 kuratierten Wan-2.2-LoRAs |
+| `docs/qwen21_nodes_filtered.json` | — | Gefilterte `/object_info`-Node-Schemas (Qwen) |
+| — | `/workspace/logs/` | `start.log`, `download.log`, `comfyui.log`, `webui.log`, `*.pid` |
 
 ---
 
@@ -69,6 +70,14 @@ Persistentes ComfyUI- + Gradio-Web-UI-Setup auf einem Runpod Network Volume (`/w
 | `loras/` | `wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors` | 1.23 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
 | `loras/` | `wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors` | 1.23 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
 
+### 5 kuratierte Wan-2.2-Civitai-LoRAs (`loras/wan22/{high,low}/`)
+Werden über `CIVITAI_API_KEY` automatisch nach `/workspace/ComfyUI/models/loras/wan22/` geladen: `DR34ML4Y_I2V_14B_HIGH_V2`, `BounceHighWan2_2`, `DR34ML4Y_I2V_14B_LOW_V2`, `Wan2.2-I2V-Low-MysticXXX` und `W25_Realistic_I2V_LOW_v2` (Details & Stärke-Budgets in [`docs/wan22_loras_installed.md`](docs/wan22_loras_installed.md)).
+
+### Auto-Masking (On-Demand beim ersten Auto-Maske-Lauf)
+Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/ComfyUI/models/` geladen:
+- `LLM/microsoft/Florence-2-large` (`DownloadAndLoadFlorence2Model`)
+- `sam2/sam2.1_hiera_base_plus.safetensors` (`DownloadAndLoadSAM2Model`)
+
 ---
 
 ## 4. Workflows, Presets & Settings
@@ -84,6 +93,23 @@ Persistentes ComfyUI- + Gradio-Web-UI-Setup auf einem Runpod Network Volume (`/w
   - **Max-Qualität (Standard):** `qwen_image_2.1_bf16`, `chatrlabs-omni-lora` (`0.80`), `35 Steps`, `CFG 3.5`, `CFGNorm 1.0`, `res_multistep` / `beta`, Auflösung `0` (Originalgröße), **Fotorealismus-Boost an**.
   - **Turbo Realismus (~6× schneller):** `qwen_image_2.1_bf16` (oder `int8_convrot`), `chatrlabs-omni-lora` (`1.0`) + `chatrlabs-omni-turbo-8step` (`1.0`), `8 Steps`, `CFG 1.0` (`CFGNorm` automatisch aus), `euler` / `simple`, Auflösung `0`, **Fotorealismus-Boost an**.
 - **Fotorealismus-Boost:** Ergänzt automatisch natürliche Hautporen-/Filmgrain-Cues im Prompt und hinterlegt den Anti-Plastik-Negativ-Prompt (`plastic skin, waxy skin, airbrushed, ...`).
+
+### Qwen-Image-2.1 Kontur- & Falten-Inpaint (`workflows/qwen_21_contour_inpaint_api.json`)
+- **Zwei Masken-Modi:**
+  - **Auto-Maske per Prompt (Florence-2 + SAM2, Standard):** Regulärer Bild-Upload + englischer Masken-Prompt (z. B. `clothing`, `dress`, `blue jeans`) inkl. Button **`Nur Maske testen (Vorschau)`**. Der `gr.ImageEditor` bleibt im Auto-Modus ausgeblendet, um die Gradio-6-Upload-Schleife zu vermeiden.
+  - **Manuell per Pinsel / Masken-Upload:** Aktiviert `gr.ImageEditor` zum manuellen Übermalen oder optionalem Masken-Upload.
+- **Natives `1.0`-Edit-Latent & 4 Presets:** Verwendet den nativen Edit-Latent-Ausgang `[TextEncodeQwenImage21, 2]` kombiniert mit `InpaintModelConditioning` / `DifferentialDiffusion` (oder maskiertem Latent-Blend). Presets: **Kleidung**, **Anatomie / Haut**, **Durchscheinend** (`denoise=0.92`, `Omni LoRA 1.0`) und **Durchscheinend Pass 2** (`denoise=0.82`, `Omni LoRA 1.0`, `grain=0.03`).
+- **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi.
+
+### Praxis-Tipps: Geschwindigkeit & Körperproportionen
+- **Schneller generieren:**
+  - Unter **Erweitert → Ziel-Auflösung (Pixelbudget)** bei hochauflösenden Fotos (`> 1500 px`) **`1024`** oder **`1280`** statt `0` wählen (ca. **2×–3× schneller**).
+  - Für schnelle Entwürfe **Preset: Turbo** (`8 Steps`, `CFG 1.0`, `chatrlabs-omni-turbo-8step` @ `1.0`, `euler`/`simple`) nutzen; im Qualitätsmodus reichen meist **`20–24 Steps`** statt `35`.
+  - Alternativ `qwen_image_2.1_int8_convrot` wählen oder beim Deploy eine schnellere GPU (`NVIDIA L40`, `L40S`, `RTX 6000 Ada` oder `RTX 5090`) einsetzen.
+- **Zu große Körperteile verhindern:**
+  - **Omni-LoRA `Stärke 1`** von `0.80` auf **`0.45–0.65`** absenken (größter Hebel gegen LoRA-Bias).
+  - Im Modus **Max-Qualität** (`CFG 2.5–3.5`, `CFGNorm 1.0`) arbeiten, damit der Negativ-Prompt aktiv bleibt (`exaggerated proportions, oversized anatomy, enlarged breasts, altered body shape, ...`).
+  - Im Änderungs-Prompt explizit auf `<image1>` verankern (`keeping the exact same slim body silhouette, exact original natural body proportions, do not enlarge any body parts`) oder für feste Außensilhouetten in **Kontur- & Falten-Inpaint** wechseln.
 
 ### Wan 2.2 I2V 14B (`workflows/wan22_i2v_api.json`)
 - **Node-Kette (Dual-Expert MoE):**
@@ -104,18 +130,16 @@ Persistentes ComfyUI- + Gradio-Web-UI-Setup auf einem Runpod Network Volume (`/w
 1. `.safetensors`-Datei per JupyterLab (Port `8888`) oder `curl -fL` (`.part` + `mv`) in `/workspace/ComfyUI/models/loras/` ablegen.
 2. In der Web-UI auf **LoRAs aktualisieren** klicken — kein Neustart nötig.
 
-### Code oder Workflows ändern & deployen
-1. Lokal in `webui/app.py` oder `workflows/*.json` anpassen und Syntax prüfen:
+### Code oder Workflows ändern & dauerhaft deployen
+1. Lokal in `webui/app.py`, `workflows/*.json` oder `docker/*` anpassen und Syntax prüfen:
    ```powershell
-   python -m py_compile webui/app.py
+   python -m py_compile webui/app.py docker/download_models.py
    ```
-2. Per `scp` auf den laufenden Pod übertragen (SSH-Host & Port stehen im Pod unter **Connect → SSH over exposed TCP**):
+2. **Schnelltest auf laufendem Pod:** Per `scp` nach `/opt/app/...` kopieren und die Gradio Web-UI neu starten (`kill "$(cat /workspace/logs/webui.pid)" && rm -f /workspace/logs/webui.pid && /opt/app/boot.sh`).
+3. **Dauerhaft ins Image übernehmen:**
    ```powershell
-   scp -P <PORT> webui/app.py root@<HOST>:/workspace/webui/app.py
-   scp -P <PORT> workflows/qwen_21_edit_api.json root@<HOST>:/workspace/workflows/qwen_21_edit_api.json
-   scp -P <PORT> workflows/wan22_i2v_api.json root@<HOST>:/workspace/workflows/wan22_i2v_api.json
+   git add -A
+   git commit -m "Update WebUI / workflows"
+   git push origin main
    ```
-3. Nur die Gradio Web-UI auf dem Pod neu starten (ComfyUI läuft weiter):
-   ```bash
-   kill "$(cat /workspace/logs/webui.pid)" && rm -f /workspace/logs/webui.pid && /workspace/start.sh
-   ```
+   GitHub Actions baut automatisch das aktualisierte `ghcr.io/richmann03/runpod-qwen-wan22:v1`.
