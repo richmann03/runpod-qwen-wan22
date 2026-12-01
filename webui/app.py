@@ -2562,13 +2562,12 @@ def run_qwen_auto_mask_preview(
             f"Erzeuge Auto-Maske für '{mask_prompt_clean}'...",
         )
 
-        object_info = fetch_object_info()
-        _ensure_florence_sam2_available(object_info)
-
         run_tag = uuid.uuid4().hex[:10]
         uploaded_image_name = upload_pil_image_to_comfyui(
             orig_rgb, f"qwen_mask_preview_{run_tag}.png"
         )
+        object_info = fetch_object_info()
+        _ensure_florence_sam2_available(object_info)
         prompt_graph = build_qwen_auto_mask_preview_graph(
             uploaded_image_name=uploaded_image_name,
             mask_prompt=mask_prompt_clean,
@@ -2778,10 +2777,6 @@ def run_qwen_contour_inpaint(
         _ensure_backend_vram_ready(f"{MODEL_QWEN}:{used_unet}")
         template = load_qwen_inpaint_workflow_template()
 
-        object_info = fetch_object_info()
-        if use_auto_mask:
-            _ensure_florence_sam2_available(object_info)
-
         run_tag = uuid.uuid4().hex[:10]
         uploaded_image_name = upload_pil_image_to_comfyui(
             orig_rgb, f"qwen_inpaint_orig_{run_tag}.png"
@@ -2791,6 +2786,10 @@ def run_qwen_contour_inpaint(
             uploaded_mask_name = upload_pil_image_to_comfyui(
                 mask_rgb, f"qwen_inpaint_mask_{run_tag}.png"
             )
+
+        object_info = fetch_object_info()
+        if use_auto_mask:
+            _ensure_florence_sam2_available(object_info)
 
         used_seeds: list[int] = []
         completed_durations: list[float] = []
