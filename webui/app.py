@@ -125,6 +125,24 @@ QWEN_INPAINT_DEFAULT_MASK_GROW = 6
 QWEN_INPAINT_DEFAULT_GRAIN = 0.0
 QWEN_INPAINT_PRESET_CLOTHES = "clothes"
 QWEN_INPAINT_PRESET_ANATOMY = "anatomy"
+QWEN_INPAINT_PRESET_SHEER = "sheer"
+QWEN_INPAINT_PRESET_SHEER_PASS2 = "sheer_pass2"
+QWEN_INPAINT_SHEER_PROMPT_DEFAULT = (
+    "thin semi-transparent sheer fabric clinging closely to the body, "
+    "following the exact underlying pose with fine tension creases and realistic compression folds, "
+    "subtle silhouette and darker outline of underwear, straps, and natural body contours softly showing through the translucent cloth, "
+    "preserving original fold geometry and shadows, fine realistic textile weave, "
+    "soft natural lighting slightly passing through the fabric, matching original skin tone and lighting"
+)
+QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT = (
+    "refine existing sheer translucent fabric weave and fine tension creases, "
+    "enhancing subtle natural backlighting and soft visibility of underlying underwear edges and body contours through the thin cloth, "
+    "preserving exact fold geometry, pose, shadows, and natural skin tone without ghosting"
+)
+QWEN_INPAINT_SHEER_NEG_DEFAULT = (
+    f"{QWEN_REALISM_NEG_DEFAULT}, "
+    "opaque thick fabric, flat texture, bodypaint, painted-on details, harsh drawn outlines, double seam ghosting"
+)
 
 QWEN_INPAINT_NODE_SCALE_WORK = "13"
 QWEN_INPAINT_NODE_VAE_ENCODE = "14"
@@ -737,41 +755,74 @@ def apply_qwen_preset(
 
 def apply_qwen_inpaint_preset(
     preset: str,
-) -> tuple[Any, Any, Any, Any, Any, Any, str]:
-    """Apply Clothes (fold/contour preserving) or Anatomy/Skin (anti-ghosting) preset for Qwen Contour Inpaint."""
+) -> tuple[Any, ...]:
+    """Apply Clothes, Anatomy/Skin, Sheer, or Sheer Pass 2 preset for Qwen Contour Inpaint."""
     choices = scan_non_wan22_loras()
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
+    omni_strength = 0.75 if omni != "None" else 0.0
 
-    if preset == QWEN_INPAINT_PRESET_ANATOMY:
-        lora_val = omni
-        lora_strength = 0.75 if lora_val != "None" else 0.0
+    if preset == QWEN_INPAINT_PRESET_SHEER:
+        denoise, blur, grow, grain = 0.55, 20, 8, 0.02
+        lora_val, lora_strength = omni, omni_strength
+        prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PROMPT_DEFAULT)
+        neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
+        status = (
+            f"Kontur-Inpaint-Preset aktiv: Durchscheinend (Falten, Unterwäsche & Konturen) | "
+            f"Denoise: 0.55 | Mask Blur: 20 px | Mask Grow: 8 px | "
+            f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.02 | "
+            f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Prompt & Negativ-Prompt vorbelegt "
+            f"(für Pass 2 danach 'Durchscheinend Pass 2' nutzen)."
+        )
+    elif preset == QWEN_INPAINT_PRESET_SHEER_PASS2:
+        denoise, blur, grow, grain = 0.40, 20, 8, 0.02
+        lora_val, lora_strength = omni, omni_strength
+        prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT)
+        neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
+        status = (
+            f"Kontur-Inpaint-Preset aktiv: Durchscheinend Pass 2 (Feinschliff) | "
+            f"Denoise: 0.40 | Mask Blur: 20 px | Mask Grow: 8 px | "
+            f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.02 | "
+            f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Pass-2-Prompt & Negativ-Prompt vorbelegt."
+        )
+    elif preset == QWEN_INPAINT_PRESET_ANATOMY:
+        denoise, blur, grow, grain = 0.85, 22, 10, 0.03
+        lora_val, lora_strength = omni, omni_strength
+        prompt_update = gr.update()
+        neg_prompt_update = gr.update(value=QWEN_REALISM_NEG_DEFAULT)
         status = (
             f"Kontur-Inpaint-Preset aktiv: Anatomie / Haut (ohne Ghosting) | "
             f"Denoise: 0.85 | Mask Blur: 22 px | Mask Grow: 10 px | "
             f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.03"
         )
-        return (
-            gr.update(value=0.85),
-            gr.update(value=22),
-            gr.update(value=10),
-            gr.Dropdown(choices=choices, value=lora_val),
-            gr.update(value=lora_strength),
-            gr.update(value=0.03),
-            status,
+    else:
+        denoise, blur, grow, grain = 0.45, 18, 6, 0.0
+        lora_val, lora_strength = "None", 0.0
+        prompt_update = gr.update()
+        neg_prompt_update = gr.update(value=QWEN_REALISM_NEG_DEFAULT)
+        status = (
+            "Kontur-Inpaint-Preset aktiv: Kleidung (Falten & Konturen) | "
+            "Denoise: 0.45 | Mask Blur: 18 px | Mask Grow: 6 px | "
+            "LoRA 1: None (0.00) | Haut-Korn: 0.00"
         )
 
-    status = (
-        "Kontur-Inpaint-Preset aktiv: Kleidung (Falten & Konturen) | "
-        "Denoise: 0.45 | Mask Blur: 18 px | Mask Grow: 6 px | "
-        "LoRA 1: None (0.00) | Haut-Korn: 0.00"
-    )
     return (
-        gr.update(value=0.45),
-        gr.update(value=18),
-        gr.update(value=6),
+        gr.update(value=denoise),
+        gr.update(value=blur),
+        gr.update(value=grow),
+        gr.Dropdown(choices=choices, value=lora_val),
+        gr.update(value=lora_strength),
         gr.Dropdown(choices=choices, value="None"),
-        gr.update(value=0.0),
-        gr.update(value=0.0),
+        gr.update(value=1.0),
+        gr.update(value=grain),
+        gr.update(value=QWEN_DEFAULT_STEPS),
+        gr.update(value=QWEN_DEFAULT_CFG),
+        gr.update(value=QWEN_DEFAULT_SAMPLER),
+        gr.update(value=QWEN_DEFAULT_SCHEDULER),
+        gr.update(value=QWEN_DEFAULT_CFG_NORM),
+        gr.update(value=True),
+        gr.update(value=QWEN_DEFAULT_RESOLUTION),
+        prompt_update,
+        neg_prompt_update,
         status,
     )
 
@@ -2462,6 +2513,15 @@ def build_ui() -> gr.Blocks:
                             variant="secondary",
                         )
                     with gr.Row():
+                        qwen_inpaint_preset_sheer_btn = gr.Button(
+                            "Preset: Durchscheinend (Falten, Unterwäsche & Konturen)",
+                            variant="secondary",
+                        )
+                        qwen_inpaint_preset_sheer_pass2_btn = gr.Button(
+                            "Preset: Durchscheinend Pass 2 (Feinschliff)",
+                            variant="secondary",
+                        )
+                    with gr.Row():
                         qwen_inpaint_unet_in = gr.Dropdown(
                             label="Qwen Diffusion-Modell",
                             info="BF16 = feinste Stoff-/Hauttextur (32-GB-GPU). INT8 = halber VRAM-Bedarf (24-GB-GPU).",
@@ -2828,7 +2888,18 @@ def build_ui() -> gr.Blocks:
             qwen_inpaint_mask_grow_in,
             qwen_inpaint_lora_1_in,
             qwen_inpaint_strength_1_in,
+            qwen_inpaint_lora_2_in,
+            qwen_inpaint_strength_2_in,
             qwen_inpaint_grain_in,
+            qwen_inpaint_steps_in,
+            qwen_inpaint_cfg_in,
+            qwen_inpaint_sampler_in,
+            qwen_inpaint_scheduler_in,
+            qwen_inpaint_cfg_norm_in,
+            qwen_inpaint_realism_in,
+            qwen_inpaint_resolution_in,
+            qwen_inpaint_prompt_in,
+            qwen_inpaint_neg_prompt_in,
             status_out,
         ]
         qwen_inpaint_preset_clothes_btn.click(
@@ -2838,6 +2909,16 @@ def build_ui() -> gr.Blocks:
         )
         qwen_inpaint_preset_anatomy_btn.click(
             fn=lambda: apply_qwen_inpaint_preset(QWEN_INPAINT_PRESET_ANATOMY),
+            inputs=[],
+            outputs=qwen_inpaint_preset_outputs,
+        )
+        qwen_inpaint_preset_sheer_btn.click(
+            fn=lambda: apply_qwen_inpaint_preset(QWEN_INPAINT_PRESET_SHEER),
+            inputs=[],
+            outputs=qwen_inpaint_preset_outputs,
+        )
+        qwen_inpaint_preset_sheer_pass2_btn.click(
+            fn=lambda: apply_qwen_inpaint_preset(QWEN_INPAINT_PRESET_SHEER_PASS2),
             inputs=[],
             outputs=qwen_inpaint_preset_outputs,
         )
