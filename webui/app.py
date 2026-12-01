@@ -404,7 +404,7 @@ def _model_family(model_choice: str) -> str:
 
 def on_model_change(
     selected_model: str, prev_model: str | None = None
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, str, str]:
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, str, str]:
     """Switch visible UI panels across Qwen Edit, Qwen Contour Inpaint, and Wan 2.2 I2V with smart VRAM free."""
     is_qwen_edit = selected_model == MODEL_QWEN
     is_qwen_inpaint = selected_model == MODEL_QWEN_INPAINT
@@ -428,6 +428,7 @@ def on_model_change(
         gr.update(visible=is_wan),
         gr.update(visible=is_qwen_inpaint),
         gr.update(visible=not is_wan),
+        gr.update(visible=not is_wan),
         gr.update(visible=is_qwen_inpaint),
         gr.update(visible=not is_wan),
         gr.update(visible=is_wan),
@@ -436,17 +437,19 @@ def on_model_change(
     )
 
 
-def on_qwen_inpaint_mask_mode_change(mask_mode: str) -> Any:
-    """Show or hide prompt-based auto-masking controls based on the selected mask source."""
-    return gr.update(visible=(mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT))
+def on_qwen_inpaint_mask_mode_change(mask_mode: str) -> tuple[Any, Any]:
+    """Show prompt auto-masking image or manual ImageEditor based on mask source."""
+    is_prompt = mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT
+    return gr.update(visible=is_prompt), gr.update(visible=not is_prompt)
 
 
 def send_qwen_image_to_wan(
     last_qwen_img: Image.Image | None,
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
     """Transfer the last generated Qwen image to Wan 2.2 I2V start image and switch mode."""
     if last_qwen_img is None:
         return (
+            gr.update(),
             gr.update(),
             gr.update(),
             gr.update(),
@@ -467,6 +470,7 @@ def send_qwen_image_to_wan(
         gr.update(value=last_qwen_img.convert("RGB")),
         gr.update(visible=False),
         gr.update(visible=True),
+        gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=False),
@@ -2316,7 +2320,9 @@ def run_qwen_edit(
     cache_dtype: str,
     session_id: str | None,
     progress: gr.Progress = gr.Progress(),
-) -> Iterator[tuple[list[tuple[Image.Image, str]], Image.Image | None, str, str]]:
+) -> Iterator[
+    tuple[Image.Image | None, list[tuple[Image.Image, str]], Image.Image | None, str, str]
+]:
     """Run 1..N sequential VRAM-safe ComfyUI Qwen-Image-2.1 jobs and stream results to Gallery."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
@@ -2363,6 +2369,7 @@ def run_qwen_edit(
 
         progress(0.02, desc="Bereite Backend & Bilder vor...")
         yield (
+            gr.update(),
             gr.update(),
             gr.update(),
             render_progress_html(
@@ -2463,7 +2470,7 @@ def run_qwen_edit(
                         completed_durations,
                         progress,
                     )
-                    yield gr.update(), gr.update(), p_html, running_status
+                    yield gr.update(), gr.update(), gr.update(), p_html, running_status
                 elif ev_type == "done":
                     history_entry = payload
 
@@ -2495,7 +2502,7 @@ def run_qwen_edit(
                     elapsed_s=elapsed,
                     state="cancelled",
                 )
-                yield gallery_items, latest_image, p_html, status_msg
+                yield latest_image, gallery_items, latest_image, p_html, status_msg
                 return
 
             done_prefix = (
@@ -2520,7 +2527,7 @@ def run_qwen_edit(
                 elapsed_s=elapsed,
                 state="done" if is_all_done else "running",
             )
-            yield gallery_items, latest_image, p_html, status_msg
+            yield latest_image, gallery_items, latest_image, p_html, status_msg
 
     except Exception as exc:  # noqa: BLE001
         err_html = render_progress_html(
@@ -2530,10 +2537,20 @@ def run_qwen_edit(
             elapsed_s=time.monotonic() - started,
             state="error",
         )
-        yield gallery_items, latest_image, err_html, f"FEHLER (Qwen-Image-2.1):\n{exc}"
+        yield latest_image, gallery_items, latest_image, err_html, f"FEHLER (Qwen-Image-2.1):\n{exc}"
+
+
+def _resolve_inpaint_source_rgb(
+    auto_image: Image.Image | None, editor_value: Any
+) -> Image.Image:
+    """Return RGB input image from auto-mode gr.Image or fall back to manual ImageEditor."""
+    if auto_image is not None:
+        return auto_image.convert("RGB")
+    return extract_editor_background(editor_value)
 
 
 def run_qwen_auto_mask_preview(
+    auto_image: Image.Image | None,
     editor_value: Any,
     mask_prompt: str,
     mask_index: str,
@@ -2545,7 +2562,7 @@ def run_qwen_auto_mask_preview(
     started = time.monotonic()
     progress_title = "Auto-Maske (Florence-2 + SAM2)"
     try:
-        orig_rgb = extract_editor_background(editor_value)
+        orig_rgb = _resolve_inpaint_source_rgb(auto_image, editor_value)
         mask_prompt_clean = (mask_prompt or "").strip()
         if not mask_prompt_clean:
             raise ValueError("Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress').")
@@ -2666,6 +2683,7 @@ def run_qwen_contour_inpaint(
     mask_mode: str,
     mask_prompt: str,
     mask_index: str,
+    auto_image: Image.Image | None,
     editor_value: Any,
     mask_override: Image.Image | None,
     prompt_text: str,
@@ -2690,7 +2708,14 @@ def run_qwen_contour_inpaint(
     session_id: str | None,
     progress: gr.Progress = gr.Progress(),
 ) -> Iterator[
-    tuple[list[tuple[Image.Image, str]], Image.Image | None, Image.Image | None, str, str]
+    tuple[
+        Image.Image | None,
+        list[tuple[Image.Image, str]],
+        Image.Image | None,
+        Image.Image | None,
+        str,
+        str,
+    ]
 ]:
     """Run 1..N contour- and fold-preserving Qwen-Image-2.1 Img2Img + Masked Stitch-Back jobs."""
     started = time.monotonic()
@@ -2716,7 +2741,7 @@ def run_qwen_contour_inpaint(
                 raise ValueError(
                     "Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress')."
                 )
-            orig_rgb = extract_editor_background(editor_value)
+            orig_rgb = _resolve_inpaint_source_rgb(auto_image, editor_value)
             mask_rgb: Image.Image | None = None
             mask_desc = f"Auto-Maske '{mask_prompt_clean}'" + (
                 f" [idx={mask_index_clean}]" if mask_index_clean else ""
@@ -2765,6 +2790,7 @@ def run_qwen_contour_inpaint(
 
         progress(0.02, desc="Bereite Backend & Maske vor...")
         yield (
+            gr.update(),
             gr.update(),
             gr.update(),
             gr.update(),
@@ -2884,6 +2910,7 @@ def run_qwen_contour_inpaint(
                         gr.update(),
                         gr.update(),
                         gr.update(),
+                        gr.update(),
                         p_html,
                         running_status,
                     )
@@ -2926,6 +2953,7 @@ def run_qwen_contour_inpaint(
                     state="cancelled",
                 )
                 yield (
+                    latest_image,
                     gallery_items,
                     latest_image,
                     latest_mask_preview,
@@ -2958,6 +2986,7 @@ def run_qwen_contour_inpaint(
                 state="done" if is_all_done else "running",
             )
             yield (
+                latest_image,
                 gallery_items,
                 latest_image,
                 latest_mask_preview,
@@ -2974,6 +3003,7 @@ def run_qwen_contour_inpaint(
             state="error",
         )
         yield (
+            latest_image,
             gallery_items,
             latest_image,
             latest_mask_preview,
@@ -3675,35 +3705,43 @@ def build_ui() -> gr.Blocks:
                                 variant="secondary",
                                 scale=1,
                             )
-                    qwen_inpaint_editor_in = gr.ImageEditor(
-                        label="Originalbild (Auto-Maske: nur Bild hochladen | Manuell: Bereich übermalen)",
-                        type="pil",
-                        image_mode="RGBA",
-                        format="png",
-                        sources=("upload", "clipboard"),
-                        transforms=(),
-                        brush=gr.Brush(
-                            default_size=40,
-                            colors=[
-                                "rgba(255, 50, 50, 0.65)",
-                                "rgba(255, 255, 255, 0.75)",
-                            ],
-                            default_color="rgba(255, 50, 50, 0.65)",
-                            color_mode="fixed",
-                        ),
-                        eraser=gr.Eraser(default_size=40),
-                        height=560,
-                    )
-                    with gr.Accordion(
-                        "Optional: Fertige binäre Auto-Maske hochladen (überschreibt Pinsel)",
-                        open=False,
-                    ):
-                        qwen_inpaint_mask_override_in = gr.Image(
-                            label="Binäre Maske (Weiß = Inpaint, Schwarz = Original behalten)",
+                        qwen_inpaint_auto_image_in = gr.Image(
+                            label="Eingabebild (Auto-Maske per Prompt – kein Pinsel nötig)",
                             type="pil",
-                            image_mode="L",
+                            image_mode="RGB",
                             sources=("upload", "clipboard"),
+                            height=460,
                         )
+                    with gr.Group(visible=False) as qwen_inpaint_manual_group:
+                        qwen_inpaint_editor_in = gr.ImageEditor(
+                            label="Originalbild + Pinsel-Maskierung (Bereich übermalen)",
+                            type="pil",
+                            image_mode="RGBA",
+                            format="png",
+                            sources=("upload", "clipboard"),
+                            transforms=(),
+                            brush=gr.Brush(
+                                default_size=40,
+                                colors=[
+                                    "rgba(255, 50, 50, 0.65)",
+                                    "rgba(255, 255, 255, 0.75)",
+                                ],
+                                default_color="rgba(255, 50, 50, 0.65)",
+                                color_mode="fixed",
+                            ),
+                            eraser=gr.Eraser(default_size=40),
+                            height=520,
+                        )
+                        with gr.Accordion(
+                            "Optional: Fertige binäre Auto-Maske hochladen (überschreibt Pinsel)",
+                            open=False,
+                        ):
+                            qwen_inpaint_mask_override_in = gr.Image(
+                                label="Binäre Maske (Weiß = Inpaint, Schwarz = Original behalten)",
+                                type="pil",
+                                image_mode="L",
+                                sources=("upload", "clipboard"),
+                            )
                     qwen_inpaint_prompt_in = gr.Textbox(
                         label="Inpainting-Prompt (Kleidung / Material / Falten)",
                         info="Beschreibe den gewünschten Stoff/Look im maskierten Bereich – Original-Falten und Schatten bleiben über Denoise erhalten.",
@@ -3858,17 +3896,26 @@ def build_ui() -> gr.Blocks:
                         )
 
             with gr.Column(scale=1):
+                latest_result_out = gr.Image(
+                    label="Aktuelles Ergebnis (Direktansicht / Download)",
+                    type="pil",
+                    format="png",
+                    interactive=False,
+                    height=520,
+                    visible=True,
+                )
                 result_out = gr.Gallery(
-                    label="Ergebnisse (Qwen-Image-2.1)",
+                    label="Ergebnis-Galerie (alle Varianten)",
                     columns=2,
                     object_fit="contain",
                     allow_preview=True,
-                    height=560,
+                    height=300,
                     visible=True,
                 )
                 qwen_inpaint_mask_preview_out = gr.Image(
                     label="Masken-Vorschau (Kontur-Inpaint)",
                     type="pil",
+                    format="png",
                     interactive=False,
                     height=240,
                     visible=False,
@@ -3904,6 +3951,7 @@ def build_ui() -> gr.Blocks:
                 qwen_panel,
                 wan_panel,
                 qwen_inpaint_panel,
+                latest_result_out,
                 result_out,
                 qwen_inpaint_mask_preview_out,
                 send_to_wan_btn,
@@ -4030,7 +4078,13 @@ def build_ui() -> gr.Blocks:
                 qwen_cache_dtype_in,
                 session_id_state,
             ],
-            outputs=[result_out, last_qwen_image_state, progress_html_out, status_out],
+            outputs=[
+                latest_result_out,
+                result_out,
+                last_qwen_image_state,
+                progress_html_out,
+                status_out,
+            ],
         )
         qwen_cancel_btn.click(
             fn=request_cancel,
@@ -4081,12 +4135,13 @@ def build_ui() -> gr.Blocks:
         qwen_inpaint_mask_mode_in.change(
             fn=on_qwen_inpaint_mask_mode_change,
             inputs=[qwen_inpaint_mask_mode_in],
-            outputs=[qwen_inpaint_auto_mask_group],
+            outputs=[qwen_inpaint_auto_mask_group, qwen_inpaint_manual_group],
             queue=False,
         )
         qwen_inpaint_preview_mask_btn.click(
             fn=run_qwen_auto_mask_preview,
             inputs=[
+                qwen_inpaint_auto_image_in,
                 qwen_inpaint_editor_in,
                 qwen_inpaint_mask_prompt_in,
                 qwen_inpaint_mask_index_in,
@@ -4103,6 +4158,7 @@ def build_ui() -> gr.Blocks:
                 qwen_inpaint_mask_mode_in,
                 qwen_inpaint_mask_prompt_in,
                 qwen_inpaint_mask_index_in,
+                qwen_inpaint_auto_image_in,
                 qwen_inpaint_editor_in,
                 qwen_inpaint_mask_override_in,
                 qwen_inpaint_prompt_in,
@@ -4127,6 +4183,7 @@ def build_ui() -> gr.Blocks:
                 session_id_state,
             ],
             outputs=[
+                latest_result_out,
                 result_out,
                 last_qwen_image_state,
                 qwen_inpaint_mask_preview_out,
@@ -4149,6 +4206,7 @@ def build_ui() -> gr.Blocks:
                 qwen_panel,
                 wan_panel,
                 qwen_inpaint_panel,
+                latest_result_out,
                 result_out,
                 qwen_inpaint_mask_preview_out,
                 send_to_wan_btn,
