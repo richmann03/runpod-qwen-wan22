@@ -135,15 +135,14 @@ QWEN_INPAINT_PRESET_ANATOMY = "anatomy"
 QWEN_INPAINT_PRESET_SHEER = "sheer"
 QWEN_INPAINT_PRESET_SHEER_PASS2 = "sheer_pass2"
 QWEN_INPAINT_SHEER_PROMPT_DEFAULT = (
-    "Edit <image1>: transform the masked clothing into ultra-thin, highly translucent see-through sheer fabric "
-    "clinging tightly to the body so bare skin, natural skin tone, underwear, and underlying body contours and anatomy "
-    "are clearly visible through the thin fabric, preserving natural fabric tension creases, compression folds, "
-    "seams, pose, and original lighting, fine realistic sheer textile weave"
+    "Edit <image1>: replace the clothing with ultra-thin, completely sheer see-through transparent fabric "
+    "clinging tightly to the body so bare skin, realistic natural skin tone, underwear, and anatomical body contours "
+    "are clearly visible underneath, keeping realistic tension creases, natural folds, seams, exact pose, and original lighting"
 )
 QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT = (
-    "Edit <image1>: make the masked sheer clothing even thinner and more transparent like wet or ultra-sheer mesh/chiffon "
+    "Edit <image1>: make the sheer clothing even thinner, wet-clinging, and more transparent like ultra-sheer mesh or chiffon "
     "so realistic bare skin, natural skin pores, skin tone, underwear details, and underlying anatomical contours "
-    "show clearly through the fabric, keeping realistic fine folds, tension creases, and original lighting without ghosting"
+    "show clearly through the thin cloth, keeping fine folds, tension creases, and original lighting without ghosting"
 )
 QWEN_INPAINT_SHEER_NEG_DEFAULT = (
     f"{QWEN_REALISM_NEG_DEFAULT}, "
@@ -788,27 +787,27 @@ def apply_qwen_inpaint_preset(
     omni_strength = 0.75 if omni != "None" else 0.0
 
     if preset == QWEN_INPAINT_PRESET_SHEER:
-        denoise, blur, grow, grain = 0.72, 20, 8, 0.02
+        denoise, blur, grow, grain = 0.92, 20, 8, 0.02
         lora_val = omni
-        lora_strength = 0.90 if lora_val != "None" else 0.0
+        lora_strength = 1.0 if lora_val != "None" else 0.0
         prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PROMPT_DEFAULT)
         neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
         status = (
             f"Kontur-Inpaint-Preset aktiv: Durchscheinend (Falten, Unterwäsche & Konturen) | "
-            f"Denoise: 0.72 | Mask Blur: 20 px | Mask Grow: 8 px | "
+            f"Denoise: 0.92 | Mask Blur: 20 px | Mask Grow: 8 px | "
             f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.02 | "
             f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Prompt & Negativ-Prompt vorbelegt "
             f"(für Pass 2 danach 'Durchscheinend Pass 2' nutzen)."
         )
     elif preset == QWEN_INPAINT_PRESET_SHEER_PASS2:
-        denoise, blur, grow, grain = 0.62, 20, 8, 0.03
+        denoise, blur, grow, grain = 0.82, 20, 8, 0.03
         lora_val = omni
-        lora_strength = 0.95 if lora_val != "None" else 0.0
+        lora_strength = 1.0 if lora_val != "None" else 0.0
         prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT)
         neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
         status = (
             f"Kontur-Inpaint-Preset aktiv: Durchscheinend Pass 2 (Feinschliff) | "
-            f"Denoise: 0.62 | Mask Blur: 20 px | Mask Grow: 8 px | "
+            f"Denoise: 0.82 | Mask Blur: 20 px | Mask Grow: 8 px | "
             f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.03 | "
             f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Pass-2-Prompt & Negativ-Prompt vorbelegt."
         )
@@ -1489,8 +1488,14 @@ def build_qwen_contour_inpaint_graph(
     ks_inputs["cfg"] = used_cfg
     ks_inputs["sampler_name"] = sampler_name or QWEN_DEFAULT_SAMPLER
     ks_inputs["scheduler"] = scheduler or QWEN_DEFAULT_SCHEDULER
-    ks_inputs["latent_image"] = [QWEN_INPAINT_NODE_VAE_ENCODE, 0]
-    ks_inputs["denoise"] = max(0.05, min(1.0, float(denoise)))
+    used_denoise = max(0.05, min(1.0, float(denoise)))
+    if used_denoise >= 0.99:
+        prompt_graph.pop(QWEN_INPAINT_NODE_VAE_ENCODE, None)
+        ks_inputs["latent_image"] = [QWEN_NODE_TEXT_ENCODE, 2]
+        ks_inputs["denoise"] = 1.0
+    else:
+        ks_inputs["latent_image"] = [QWEN_INPAINT_NODE_VAE_ENCODE, 0]
+        ks_inputs["denoise"] = used_denoise
 
     active_loras = normalize_loras(loras)
     prompt_graph.pop(QWEN_NODE_LORA_LOADER, None)
@@ -2170,7 +2175,7 @@ def fetch_output_image(
         timeout=60,
     )
     resp.raise_for_status()
-    return Image.open(BytesIO(resp.content)).convert("RGBA")
+    return Image.open(BytesIO(resp.content)).convert("RGB")
 
 
 def fetch_output_video(
@@ -2358,8 +2363,8 @@ def run_qwen_edit(
 
         progress(0.02, desc="Bereite Backend & Bilder vor...")
         yield (
-            gallery_items,
-            latest_image,
+            gr.update(),
+            gr.update(),
             render_progress_html(
                 progress_title,
                 detail="Bereite ComfyUI-Backend & Eingabebilder vor...",
@@ -2458,7 +2463,7 @@ def run_qwen_edit(
                         completed_durations,
                         progress,
                     )
-                    yield gallery_items, latest_image, p_html, running_status
+                    yield gr.update(), gr.update(), p_html, running_status
                 elif ev_type == "done":
                     history_entry = payload
 
@@ -2551,7 +2556,7 @@ def run_qwen_auto_mask_preview(
 
         progress(0.05, desc="Prüfe Florence-2 & SAM2...")
         yield (
-            None,
+            gr.update(),
             render_progress_html(
                 progress_title,
                 detail=f"Segmentiere '{mask_prompt_clean}'...",
@@ -2601,7 +2606,7 @@ def run_qwen_auto_mask_preview(
                 frac = float(payload.get("fraction", 0.2))
                 progress(frac, desc=phase)
                 yield (
-                    None,
+                    gr.update(),
                     render_progress_html(
                         progress_title,
                         detail=phase,
@@ -2760,9 +2765,9 @@ def run_qwen_contour_inpaint(
 
         progress(0.02, desc="Bereite Backend & Maske vor...")
         yield (
-            gallery_items,
-            latest_image,
-            latest_mask_preview,
+            gr.update(),
+            gr.update(),
+            gr.update(),
             render_progress_html(
                 progress_title,
                 detail=f"Bereite Backend & {mask_desc} vor...",
@@ -2876,9 +2881,9 @@ def run_qwen_contour_inpaint(
                         progress,
                     )
                     yield (
-                        gallery_items,
-                        latest_image,
-                        latest_mask_preview,
+                        gr.update(),
+                        gr.update(),
+                        gr.update(),
                         p_html,
                         running_status,
                     )
@@ -3076,7 +3081,7 @@ def run_wan_i2v(
         )
         progress(0.02, desc="Bereite Wan 2.2 Backend vor...")
         yield (
-            None,
+            gr.update(),
             render_progress_html(
                 progress_title,
                 detail=f"Bereite Wan 2.2 I2V vor ({width}×{height}, {frame_count} Frames)...",
@@ -3156,7 +3161,7 @@ def run_wan_i2v(
                     [],
                     progress,
                 )
-                yield None, p_html, running_status
+                yield gr.update(), p_html, running_status
             elif ev_type == "done":
                 history_entry = payload
 
@@ -3741,7 +3746,7 @@ def build_ui() -> gr.Blocks:
                         )
                     qwen_inpaint_denoise_in = gr.Slider(
                         label="Denoising Strength",
-                        info="0.35–0.50 behält Falten & Konturen (Original-Schatten, BH-Konturen und Stofffalten bleiben physisch erhalten).",
+                        info="0.45–0.65 = leichte Stoff-/Falten-Anpassung; 0.80–0.95 = starkes Durchscheinen / sichtbare Haut; 1.00 = voller Qwen-Edit nur innerhalb der Maske.",
                         minimum=0.20,
                         maximum=1.0,
                         step=0.01,
