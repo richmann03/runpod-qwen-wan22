@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
+import html
 import json
 import math
 import os
 import random
+import socket
+import ssl
+import struct
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 from collections.abc import Iterator
 from io import BytesIO
@@ -128,21 +135,26 @@ QWEN_INPAINT_PRESET_ANATOMY = "anatomy"
 QWEN_INPAINT_PRESET_SHEER = "sheer"
 QWEN_INPAINT_PRESET_SHEER_PASS2 = "sheer_pass2"
 QWEN_INPAINT_SHEER_PROMPT_DEFAULT = (
-    "thin semi-transparent sheer fabric clinging closely to the body, "
-    "following the exact underlying pose with fine tension creases and realistic compression folds, "
-    "subtle silhouette and darker outline of underwear, straps, and natural body contours softly showing through the translucent cloth, "
-    "preserving original fold geometry and shadows, fine realistic textile weave, "
-    "soft natural lighting slightly passing through the fabric, matching original skin tone and lighting"
+    "Edit <image1>: transform the masked clothing into ultra-thin, highly translucent see-through sheer fabric "
+    "clinging tightly to the body so bare skin, natural skin tone, underwear, and underlying body contours and anatomy "
+    "are clearly visible through the thin fabric, preserving natural fabric tension creases, compression folds, "
+    "seams, pose, and original lighting, fine realistic sheer textile weave"
 )
 QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT = (
-    "refine existing sheer translucent fabric weave and fine tension creases, "
-    "enhancing subtle natural backlighting and soft visibility of underlying underwear edges and body contours through the thin cloth, "
-    "preserving exact fold geometry, pose, shadows, and natural skin tone without ghosting"
+    "Edit <image1>: make the masked sheer clothing even thinner and more transparent like wet or ultra-sheer mesh/chiffon "
+    "so realistic bare skin, natural skin pores, skin tone, underwear details, and underlying anatomical contours "
+    "show clearly through the fabric, keeping realistic fine folds, tension creases, and original lighting without ghosting"
 )
 QWEN_INPAINT_SHEER_NEG_DEFAULT = (
     f"{QWEN_REALISM_NEG_DEFAULT}, "
-    "opaque thick fabric, flat texture, bodypaint, painted-on details, harsh drawn outlines, double seam ghosting"
+    "opaque fabric, thick cloth, solid non-transparent clothing, hidden skin, covered skin, "
+    "flat texture, bodypaint, painted-on details, harsh drawn outlines, double seam ghosting"
 )
+QWEN_INPAINT_MASK_MODE_PROMPT = "Auto-Maske per Prompt (Florence-2 + SAM2)"
+QWEN_INPAINT_MASK_MODE_MANUAL = "Manuell per Pinsel / Masken-Upload"
+QWEN_INPAINT_DEFAULT_MASK_PROMPT = "clothing"
+QWEN_INPAINT_FLORENCE_MODEL = "microsoft/Florence-2-large"
+QWEN_INPAINT_SAM2_MODEL = "sam2.1_hiera_base_plus.safetensors"
 
 QWEN_INPAINT_NODE_SCALE_WORK = "13"
 QWEN_INPAINT_NODE_VAE_ENCODE = "14"
@@ -155,6 +167,12 @@ QWEN_INPAINT_NODE_MASK_BLUR = "20"
 QWEN_INPAINT_NODE_BLUR_TO_MASK = "21"
 QWEN_INPAINT_NODE_COMPOSITE = "22"
 QWEN_INPAINT_NODE_GRAIN = "23"
+QWEN_INPAINT_NODE_FLORENCE_LOADER = "30"
+QWEN_INPAINT_NODE_FLORENCE_RUN = "31"
+QWEN_INPAINT_NODE_FLORENCE_COORDS = "32"
+QWEN_INPAINT_NODE_SAM2_LOADER = "33"
+QWEN_INPAINT_NODE_SAM2_SEG = "34"
+QWEN_INPAINT_NODE_MASK_PREVIEW = "35"
 
 QWEN_INPAINT_REQUIRED_NODE_IDS = (
     *QWEN_REQUIRED_NODE_IDS,
@@ -387,7 +405,7 @@ def _model_family(model_choice: str) -> str:
 
 def on_model_change(
     selected_model: str, prev_model: str | None = None
-) -> tuple[Any, Any, Any, Any, Any, Any, str, str]:
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, str, str]:
     """Switch visible UI panels across Qwen Edit, Qwen Contour Inpaint, and Wan 2.2 I2V with smart VRAM free."""
     is_qwen_edit = selected_model == MODEL_QWEN
     is_qwen_inpaint = selected_model == MODEL_QWEN_INPAINT
@@ -411,6 +429,7 @@ def on_model_change(
         gr.update(visible=is_wan),
         gr.update(visible=is_qwen_inpaint),
         gr.update(visible=not is_wan),
+        gr.update(visible=is_qwen_inpaint),
         gr.update(visible=not is_wan),
         gr.update(visible=is_wan),
         selected_model,
@@ -418,12 +437,18 @@ def on_model_change(
     )
 
 
+def on_qwen_inpaint_mask_mode_change(mask_mode: str) -> Any:
+    """Show or hide prompt-based auto-masking controls based on the selected mask source."""
+    return gr.update(visible=(mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT))
+
+
 def send_qwen_image_to_wan(
     last_qwen_img: Image.Image | None,
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
     """Transfer the last generated Qwen image to Wan 2.2 I2V start image and switch mode."""
     if last_qwen_img is None:
         return (
+            gr.update(),
             gr.update(),
             gr.update(),
             gr.update(),
@@ -443,6 +468,7 @@ def send_qwen_image_to_wan(
         gr.update(value=last_qwen_img.convert("RGB")),
         gr.update(visible=False),
         gr.update(visible=True),
+        gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=False),
@@ -762,26 +788,28 @@ def apply_qwen_inpaint_preset(
     omni_strength = 0.75 if omni != "None" else 0.0
 
     if preset == QWEN_INPAINT_PRESET_SHEER:
-        denoise, blur, grow, grain = 0.55, 20, 8, 0.02
-        lora_val, lora_strength = omni, omni_strength
+        denoise, blur, grow, grain = 0.72, 20, 8, 0.02
+        lora_val = omni
+        lora_strength = 0.90 if lora_val != "None" else 0.0
         prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PROMPT_DEFAULT)
         neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
         status = (
             f"Kontur-Inpaint-Preset aktiv: Durchscheinend (Falten, Unterwäsche & Konturen) | "
-            f"Denoise: 0.55 | Mask Blur: 20 px | Mask Grow: 8 px | "
+            f"Denoise: 0.72 | Mask Blur: 20 px | Mask Grow: 8 px | "
             f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.02 | "
             f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Prompt & Negativ-Prompt vorbelegt "
             f"(für Pass 2 danach 'Durchscheinend Pass 2' nutzen)."
         )
     elif preset == QWEN_INPAINT_PRESET_SHEER_PASS2:
-        denoise, blur, grow, grain = 0.40, 20, 8, 0.02
-        lora_val, lora_strength = omni, omni_strength
+        denoise, blur, grow, grain = 0.62, 20, 8, 0.03
+        lora_val = omni
+        lora_strength = 0.95 if lora_val != "None" else 0.0
         prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT)
         neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
         status = (
             f"Kontur-Inpaint-Preset aktiv: Durchscheinend Pass 2 (Feinschliff) | "
-            f"Denoise: 0.40 | Mask Blur: 20 px | Mask Grow: 8 px | "
-            f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.02 | "
+            f"Denoise: 0.62 | Mask Blur: 20 px | Mask Grow: 8 px | "
+            f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.03 | "
             f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Pass-2-Prompt & Negativ-Prompt vorbelegt."
         )
     elif preset == QWEN_INPAINT_PRESET_ANATOMY:
@@ -1146,18 +1174,22 @@ def build_qwen_edit_graph(
     return prompt_graph
 
 
+def extract_editor_background(editor_value: Any) -> Image.Image:
+    """Extract the RGB input image from gr.ImageEditor without requiring brush strokes."""
+    if not isinstance(editor_value, dict) or editor_value.get("background") is None:
+        raise ValueError("Bitte zuerst ein Eingabebild im Masken-Editor hochladen.")
+    bg_raw = editor_value["background"]
+    if not isinstance(bg_raw, Image.Image):
+        bg_raw = Image.open(bg_raw)
+    return bg_raw.convert("RGB")
+
+
 def extract_editor_image_and_mask(
     editor_value: Any,
     override_mask: Image.Image | None = None,
 ) -> tuple[Image.Image, Image.Image]:
     """Extract RGB original image and binary RGB mask (white = inpaint) from gr.ImageEditor."""
-    if not isinstance(editor_value, dict) or editor_value.get("background") is None:
-        raise ValueError("Bitte zuerst ein Eingabebild im Masken-Editor hochladen.")
-
-    bg_raw = editor_value["background"]
-    if not isinstance(bg_raw, Image.Image):
-        bg_raw = Image.open(bg_raw)
-    orig_rgb = bg_raw.convert("RGB")
+    orig_rgb = extract_editor_background(editor_value)
     orig_w, orig_h = orig_rgb.size
 
     if override_mask is not None:
@@ -1199,10 +1231,175 @@ def extract_editor_image_and_mask(
     return orig_rgb, mask_l.convert("RGB")
 
 
+def _ensure_florence_sam2_available(object_info: dict[str, Any]) -> None:
+    """Verify Florence-2 and SAM2 ComfyUI nodes exist in live /object_info."""
+    required = ("DownloadAndLoadFlorence2Model", "Florence2Run", "Florence2toCoordinates", "DownloadAndLoadSAM2Model", "Sam2Segmentation")
+    missing = [name for name in required if name not in object_info]
+    if missing:
+        raise RuntimeError(
+            "Auto-Maske per Prompt benötigt ComfyUI-Florence2 und ComfyUI-segment-anything-2 "
+            f"(fehlende Nodes in /object_info: {', '.join(missing)}). "
+            "Alternativ oben 'Manuell per Pinsel / Masken-Upload' wählen."
+        )
+
+
+def _attach_florence_sam2_mask_nodes(
+    prompt_graph: dict[str, Any],
+    mask_prompt: str,
+    mask_index: str = "",
+) -> None:
+    """Attach verified Florence-2 phrase-grounding + SAM2 segmentation nodes (30..34)."""
+    clean_prompt = (mask_prompt or "").strip()
+    if not clean_prompt:
+        raise ValueError("Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress').")
+
+    prompt_graph[QWEN_INPAINT_NODE_FLORENCE_LOADER] = {
+        "class_type": "DownloadAndLoadFlorence2Model",
+        "inputs": {
+            "model": QWEN_INPAINT_FLORENCE_MODEL,
+            "precision": "bf16",
+            "convert_to_safetensors": False,
+        },
+        "_meta": {"title": "Load Florence-2 Model"},
+    }
+    prompt_graph[QWEN_INPAINT_NODE_FLORENCE_RUN] = {
+        "class_type": "Florence2Run",
+        "inputs": {
+            "image": [QWEN_NODE_LOAD_IMAGE, 0],
+            "florence2_model": [QWEN_INPAINT_NODE_FLORENCE_LOADER, 0],
+            "text_input": clean_prompt,
+            "task": "caption_to_phrase_grounding",
+            "fill_mask": True,
+            "keep_model_loaded": False,
+            "max_new_tokens": 1024,
+            "num_beams": 3,
+            "do_sample": False,
+            "output_mask_select": "",
+            "seed": 1,
+        },
+        "_meta": {"title": "Florence-2 Phrase Grounding"},
+    }
+    prompt_graph[QWEN_INPAINT_NODE_FLORENCE_COORDS] = {
+        "class_type": "Florence2toCoordinates",
+        "inputs": {
+            "data": [QWEN_INPAINT_NODE_FLORENCE_RUN, 3],
+            "index": (mask_index or "").strip(),
+            "batch": False,
+        },
+        "_meta": {"title": "Florence-2 to SAM2 BBoxes"},
+    }
+    prompt_graph[QWEN_INPAINT_NODE_SAM2_LOADER] = {
+        "class_type": "DownloadAndLoadSAM2Model",
+        "inputs": {
+            "model": QWEN_INPAINT_SAM2_MODEL,
+            "segmentor": "single_image",
+            "device": "cuda",
+            "precision": "bf16",
+        },
+        "_meta": {"title": "Load SAM2.1 Model"},
+    }
+    prompt_graph[QWEN_INPAINT_NODE_SAM2_SEG] = {
+        "class_type": "Sam2Segmentation",
+        "inputs": {
+            "sam2_model": [QWEN_INPAINT_NODE_SAM2_LOADER, 0],
+            "image": [QWEN_NODE_LOAD_IMAGE, 0],
+            "keep_model_loaded": False,
+            "bboxes": [QWEN_INPAINT_NODE_FLORENCE_COORDS, 1],
+            "individual_objects": True,
+        },
+        "_meta": {"title": "SAM2 Segmentation"},
+    }
+
+
+def _configure_mask_grow_blur_preview(
+    prompt_graph: dict[str, Any],
+    mask_source_ref: list[Any],
+    mask_blur: int,
+    mask_grow: int,
+) -> list[Any]:
+    """Configure GrowMask + optional ImageBlur + PreviewImage (35) and return final MASK ref."""
+    prompt_graph[QWEN_INPAINT_NODE_GROW_MASK] = {
+        "class_type": "GrowMask",
+        "inputs": {
+            "mask": mask_source_ref,
+            "expand": max(0, int(mask_grow)),
+            "tapered_corners": True,
+        },
+        "_meta": {"title": "Grow Mask"},
+    }
+    prompt_graph[QWEN_INPAINT_NODE_MASK_TO_IMAGE] = {
+        "class_type": "MaskToImage",
+        "inputs": {"mask": [QWEN_INPAINT_NODE_GROW_MASK, 0]},
+        "_meta": {"title": "Mask To Image (For Feather Blur / Preview)"},
+    }
+
+    used_blur = int(mask_blur)
+    if used_blur <= 0:
+        prompt_graph.pop(QWEN_INPAINT_NODE_MASK_BLUR, None)
+        prompt_graph.pop(QWEN_INPAINT_NODE_BLUR_TO_MASK, None)
+        final_mask_ref: list[Any] = [QWEN_INPAINT_NODE_GROW_MASK, 0]
+        preview_src_ref: list[Any] = [QWEN_INPAINT_NODE_MASK_TO_IMAGE, 0]
+    else:
+        blur_px = max(1, min(31, used_blur))
+        sigma = round(max(0.1, min(10.0, blur_px / 3.0)), 1)
+        prompt_graph[QWEN_INPAINT_NODE_MASK_BLUR] = {
+            "class_type": "ImageBlur",
+            "inputs": {
+                "image": [QWEN_INPAINT_NODE_MASK_TO_IMAGE, 0],
+                "blur_radius": blur_px,
+                "sigma": sigma,
+            },
+            "_meta": {"title": "Mask Feather Blur"},
+        }
+        prompt_graph[QWEN_INPAINT_NODE_BLUR_TO_MASK] = {
+            "class_type": "ImageToMask",
+            "inputs": {
+                "image": [QWEN_INPAINT_NODE_MASK_BLUR, 0],
+                "channel": "red",
+            },
+            "_meta": {"title": "Blurred Image To Mask"},
+        }
+        final_mask_ref = [QWEN_INPAINT_NODE_BLUR_TO_MASK, 0]
+        preview_src_ref = [QWEN_INPAINT_NODE_MASK_BLUR, 0]
+
+    prompt_graph[QWEN_INPAINT_NODE_MASK_PREVIEW] = {
+        "class_type": "PreviewImage",
+        "inputs": {"images": preview_src_ref},
+        "_meta": {"title": "Mask Preview"},
+    }
+    return final_mask_ref
+
+
+def build_qwen_auto_mask_preview_graph(
+    uploaded_image_name: str,
+    mask_prompt: str,
+    mask_index: str = "",
+    mask_blur: int = QWEN_INPAINT_DEFAULT_MASK_BLUR,
+    mask_grow: int = QWEN_INPAINT_DEFAULT_MASK_GROW,
+) -> dict[str, Any]:
+    """Build a standalone Florence-2 + SAM2 + Grow/Blur PreviewImage graph for fast mask testing."""
+    prompt_graph: dict[str, Any] = {
+        QWEN_NODE_LOAD_IMAGE: {
+            "class_type": "LoadImage",
+            "inputs": {"image": uploaded_image_name},
+            "_meta": {"title": "Load Primary Image"},
+        }
+    }
+    _attach_florence_sam2_mask_nodes(prompt_graph, mask_prompt, mask_index)
+    _configure_mask_grow_blur_preview(
+        prompt_graph,
+        [QWEN_INPAINT_NODE_SAM2_SEG, 0],
+        mask_blur=mask_blur,
+        mask_grow=mask_grow,
+    )
+    prompt_graph.pop(QWEN_INPAINT_NODE_BLUR_TO_MASK, None)
+    return prompt_graph
+
+
 def build_qwen_contour_inpaint_graph(
     template: dict[str, Any],
     uploaded_image_name: str,
-    uploaded_mask_name: str,
+    uploaded_mask_name: str | None,
     orig_width: int,
     orig_height: int,
     prompt_text: str,
@@ -1221,6 +1418,9 @@ def build_qwen_contour_inpaint_graph(
     cfg_norm_strength: float = QWEN_DEFAULT_CFG_NORM,
     resolution: int = QWEN_DEFAULT_RESOLUTION,
     cache_dtype: str = "default",
+    mask_mode: str = QWEN_INPAINT_MASK_MODE_MANUAL,
+    mask_prompt: str = "",
+    mask_index: str = "",
 ) -> dict[str, Any]:
     """Build a Qwen-Image-2.1 Img2Img + Masked Stitch-Back graph preserving contours and folds."""
     prompt_graph = copy.deepcopy(template)
@@ -1228,7 +1428,17 @@ def build_qwen_contour_inpaint_graph(
     prompt_graph[QWEN_NODE_UNET_LOADER]["inputs"]["unet_name"] = unet_name
     prompt_graph[QWEN_NODE_UNET_LOADER]["inputs"]["weight_dtype"] = "default"
     prompt_graph[QWEN_NODE_LOAD_IMAGE]["inputs"]["image"] = uploaded_image_name
-    prompt_graph[QWEN_INPAINT_NODE_LOAD_MASK]["inputs"]["image"] = uploaded_mask_name
+
+    if mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT:
+        prompt_graph.pop(QWEN_INPAINT_NODE_LOAD_MASK, None)
+        prompt_graph.pop(QWEN_INPAINT_NODE_IMAGE_TO_MASK, None)
+        _attach_florence_sam2_mask_nodes(prompt_graph, mask_prompt, mask_index)
+        mask_source_ref: list[Any] = [QWEN_INPAINT_NODE_SAM2_SEG, 0]
+    else:
+        if not uploaded_mask_name:
+            raise ValueError("Keine Maskendatei für manuelles Inpainting vorhanden.")
+        prompt_graph[QWEN_INPAINT_NODE_LOAD_MASK]["inputs"]["image"] = uploaded_mask_name
+        mask_source_ref = [QWEN_INPAINT_NODE_IMAGE_TO_MASK, 0]
 
     work_w, work_h = compute_qwen_work_dimensions(orig_width, orig_height, resolution)
     prompt_graph[QWEN_INPAINT_NODE_SCALE_WORK]["inputs"]["upscale_method"] = "lanczos"
@@ -1307,27 +1517,13 @@ def build_qwen_contour_inpaint_graph(
     prompt_graph[QWEN_NODE_CACHE]["inputs"]["model"] = model_ref
     text_encode_inputs["clip"] = clip_ref
 
-    prompt_graph[QWEN_INPAINT_NODE_GROW_MASK]["inputs"]["expand"] = max(0, int(mask_grow))
-    prompt_graph[QWEN_INPAINT_NODE_GROW_MASK]["inputs"]["tapered_corners"] = True
-
-    used_blur = int(mask_blur)
-    if used_blur <= 0:
-        prompt_graph.pop(QWEN_INPAINT_NODE_MASK_TO_IMAGE, None)
-        prompt_graph.pop(QWEN_INPAINT_NODE_MASK_BLUR, None)
-        prompt_graph.pop(QWEN_INPAINT_NODE_BLUR_TO_MASK, None)
-        prompt_graph[QWEN_INPAINT_NODE_COMPOSITE]["inputs"]["mask"] = [
-            QWEN_INPAINT_NODE_GROW_MASK,
-            0,
-        ]
-    else:
-        blur_px = max(1, min(31, used_blur))
-        sigma = round(max(0.1, min(10.0, blur_px / 3.0)), 1)
-        prompt_graph[QWEN_INPAINT_NODE_MASK_BLUR]["inputs"]["blur_radius"] = blur_px
-        prompt_graph[QWEN_INPAINT_NODE_MASK_BLUR]["inputs"]["sigma"] = sigma
-        prompt_graph[QWEN_INPAINT_NODE_COMPOSITE]["inputs"]["mask"] = [
-            QWEN_INPAINT_NODE_BLUR_TO_MASK,
-            0,
-        ]
+    final_mask_ref = _configure_mask_grow_blur_preview(
+        prompt_graph,
+        mask_source_ref,
+        mask_blur=mask_blur,
+        mask_grow=mask_grow,
+    )
+    prompt_graph[QWEN_INPAINT_NODE_COMPOSITE]["inputs"]["mask"] = final_mask_ref
 
     used_grain = round(max(0.0, min(0.15, float(grain_strength or 0.0))), 4)
     if used_grain <= 0.0:
@@ -1511,6 +1707,27 @@ def submit_prompt(
     return str(prompt_id)
 
 
+def _check_prompt_history(
+    prompt_id: str, comfyui_url: str = COMFYUI_URL
+) -> dict[str, Any] | None:
+    """Query ComfyUI /history/{prompt_id} once; return entry when finished or raise on error."""
+    resp = requests.get(f"{comfyui_url}/history/{prompt_id}", timeout=15)
+    resp.raise_for_status()
+    history = resp.json()
+    if prompt_id not in history:
+        return None
+    entry = history[prompt_id]
+    status = entry.get("status", {})
+    if status.get("status_str") == "error":
+        raise RuntimeError(
+            "ComfyUI-Ausführungsfehler:\n"
+            + json.dumps(status.get("messages", []), indent=2, ensure_ascii=False)
+        )
+    if status.get("completed") or entry.get("outputs"):
+        return entry
+    return None
+
+
 def wait_for_result(
     prompt_id: str,
     comfyui_url: str = COMFYUI_URL,
@@ -1519,25 +1736,414 @@ def wait_for_result(
     """Poll ComfyUI /history/{prompt_id} until finished, errored, or timed out."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        resp = requests.get(f"{comfyui_url}/history/{prompt_id}", timeout=15)
-        resp.raise_for_status()
-        history = resp.json()
-        if prompt_id in history:
-            entry = history[prompt_id]
-            status = entry.get("status", {})
-            if status.get("status_str") == "error":
-                raise RuntimeError(
-                    "ComfyUI-Ausführungsfehler:\n"
-                    + json.dumps(
-                        status.get("messages", []), indent=2, ensure_ascii=False
-                    )
-                )
-            if status.get("completed") or entry.get("outputs"):
-                return entry
+        entry = _check_prompt_history(prompt_id, comfyui_url)
+        if entry is not None:
+            return entry
         time.sleep(1.5)
     raise TimeoutError(
         f"Zeitüberschreitung nach {int(timeout_s)}s beim Warten auf Prompt {prompt_id}."
     )
+
+
+def _format_duration_mmss(seconds: float) -> str:
+    """Format seconds cleanly as M:SS or H:MM:SS."""
+    total = max(0, int(round(seconds)))
+    hours, rem = divmod(total, 3600)
+    mins, secs = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours}:{mins:02d}:{secs:02d}"
+    return f"{mins}:{secs:02d}"
+
+
+def render_progress_html(
+    title: str,
+    detail: str = "",
+    percent: float | None = None,
+    elapsed_s: float | None = None,
+    eta_s: float | None = None,
+    state: str = "idle",
+) -> str:
+    """Render a clean themed progress bar card for Gradio gr.HTML."""
+    palette = {
+        "idle": ("#64748b", "rgba(100,116,139,0.12)", "rgba(100,116,139,0.35)"),
+        "running": ("#3b82f6", "rgba(59,130,246,0.10)", "rgba(59,130,246,0.45)"),
+        "done": ("#22c55e", "rgba(34,197,94,0.10)", "rgba(34,197,94,0.45)"),
+        "cancelled": ("#f59e0b", "rgba(245,158,11,0.10)", "rgba(245,158,11,0.45)"),
+        "error": ("#ef4444", "rgba(239,68,68,0.10)", "rgba(239,68,68,0.45)"),
+    }
+    accent, bg_tint, border_col = palette.get(state, palette["idle"])
+
+    pct_clamped = 0.0 if percent is None else max(0.0, min(100.0, float(percent)))
+    pct_label = f"{pct_clamped:.0f}%"
+
+    meta_parts: list[str] = []
+    if elapsed_s is not None:
+        meta_parts.append(f"Vergangen: {_format_duration_mmss(elapsed_s)}")
+    if state == "running":
+        if eta_s is not None:
+            meta_parts.append(f"Restzeit: ~{_format_duration_mmss(eta_s)}")
+        else:
+            meta_parts.append("Restzeit wird nach Step 1 berechnet...")
+    elif state == "done" and elapsed_s is not None:
+        meta_parts.append(f"Fertig in {_format_duration_mmss(elapsed_s)}")
+    elif state == "idle":
+        meta_parts.append("Bereit – noch kein Job aktiv")
+
+    meta_text = " · ".join(meta_parts)
+    title_esc = html.escape(title)
+    detail_esc = html.escape(detail)
+    meta_esc = html.escape(meta_text)
+
+    detail_html = (
+        f'<div style="font-size:12px;opacity:0.85;margin-top:4px;word-break:break-word;">{detail_esc}</div>'
+        if detail_esc
+        else ""
+    )
+
+    return (
+        f'<div style="border:1px solid {border_col};background:{bg_tint};border-radius:10px;'
+        f'padding:10px 14px;margin:4px 0 8px 0;font-family:system-ui,-apple-system,sans-serif;">'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px;">'
+        f'<span style="font-weight:600;font-size:13px;">{title_esc}</span>'
+        f'<span style="font-weight:700;font-size:13px;color:{accent};font-variant-numeric:tabular-nums;">{pct_label}</span>'
+        f"</div>"
+        f'<div style="width:100%;height:10px;background:rgba(148,163,184,0.22);border-radius:999px;overflow:hidden;">'
+        f'<div style="width:{pct_clamped:.1f}%;height:100%;background:{accent};border-radius:999px;'
+        f'transition:width 0.3s ease;"></div>'
+        f"</div>"
+        f"{detail_html}"
+        f'<div style="font-size:12px;opacity:0.78;margin-top:5px;font-variant-numeric:tabular-nums;">{meta_esc}</div>'
+        f"</div>"
+    )
+
+
+class _SimpleComfyWS:
+    """Minimal stdlib RFC 6455 WebSocket client for ComfyUI /ws progress events."""
+
+    def __init__(
+        self, comfyui_url: str, client_id: str, connect_timeout_s: float = 3.0
+    ) -> None:
+        parsed = urllib.parse.urlparse(comfyui_url)
+        use_tls = parsed.scheme == "https"
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or (443 if use_tls else 80)
+        base_path = parsed.path.rstrip("/")
+        ws_path = f"{base_path}/ws?clientId={urllib.parse.quote(client_id)}"
+
+        raw_sock = socket.create_connection((host, port), timeout=connect_timeout_s)
+        if use_tls:
+            ctx = ssl.create_default_context()
+            self._sock: socket.socket = ctx.wrap_socket(raw_sock, server_hostname=host)
+        else:
+            self._sock = raw_sock
+
+        self._buf = bytearray()
+        self.closed = False
+
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        host_header = f"{host}:{port}" if parsed.port else host
+        req = (
+            f"GET {ws_path} HTTP/1.1\r\n"
+            f"Host: {host_header}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        self._sock.sendall(req.encode("ascii"))
+
+        deadline = time.monotonic() + connect_timeout_s
+        while b"\r\n\r\n" not in self._buf:
+            if time.monotonic() > deadline:
+                raise TimeoutError("WebSocket handshake timeout")
+            chunk = self._sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("WebSocket handshake closed by server")
+            self._buf.extend(chunk)
+
+        sep_idx = self._buf.index(b"\r\n\r\n") + 4
+        header_bytes = bytes(self._buf[:sep_idx])
+        del self._buf[:sep_idx]
+        status_line = header_bytes.split(b"\r\n", 1)[0]
+        if b" 101 " not in status_line:
+            raise ConnectionError(f"WebSocket handshake failed: {status_line!r}")
+
+    def close(self) -> None:
+        self.closed = True
+        try:
+            self._sock.close()
+        except OSError:
+            pass
+
+    def _recv_exact(self, n: int, allow_initial_timeout: bool = False) -> bytes | None:
+        while len(self._buf) < n:
+            try:
+                chunk = self._sock.recv(max(4096, n - len(self._buf)))
+            except (TimeoutError, socket.timeout):
+                if allow_initial_timeout and not self._buf:
+                    return None
+                raise
+            if not chunk:
+                self.closed = True
+                return None
+            self._buf.extend(chunk)
+        out = bytes(self._buf[:n])
+        del self._buf[:n]
+        return out
+
+    def _send_frame(self, opcode: int, payload: bytes = b"") -> None:
+        mask_key = os.urandom(4)
+        length = len(payload)
+        header = bytearray([0x80 | opcode])
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack("!H", length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack("!Q", length))
+        header.extend(mask_key)
+        masked = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+        self._sock.sendall(bytes(header) + masked)
+
+    def recv_json(self, timeout_s: float = 0.25) -> dict[str, Any] | None:
+        """Read next JSON text message within timeout_s; return None on timeout or non-text frames."""
+        if self.closed:
+            return None
+
+        fragments: list[bytes] = []
+        collecting_text = False
+
+        while not self.closed:
+            self._sock.settimeout(timeout_s if not fragments else 3.0)
+            head = self._recv_exact(2, allow_initial_timeout=(not fragments))
+            if head is None:
+                return None
+
+            self._sock.settimeout(3.0)
+            b1, b2 = head[0], head[1]
+            fin = bool(b1 & 0x80)
+            opcode = b1 & 0x0F
+            masked = bool(b2 & 0x80)
+            length = b2 & 0x7F
+
+            if length == 126:
+                ext = self._recv_exact(2)
+                if ext is None:
+                    return None
+                length = struct.unpack("!H", ext)[0]
+            elif length == 127:
+                ext = self._recv_exact(8)
+                if ext is None:
+                    return None
+                length = struct.unpack("!Q", ext)[0]
+
+            mask_key = b""
+            if masked:
+                mk = self._recv_exact(4)
+                if mk is None:
+                    return None
+                mask_key = mk
+
+            payload = self._recv_exact(length) if length > 0 else b""
+            if payload is None:
+                return None
+            if masked and payload:
+                payload = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+
+            if opcode == 0x8:  # close
+                self.close()
+                return None
+            if opcode == 0x9:  # ping
+                try:
+                    self._send_frame(0xA, payload)
+                except OSError:
+                    self.close()
+                if not fragments:
+                    return None
+                continue
+            if opcode == 0xA:  # pong
+                if not fragments:
+                    return None
+                continue
+            if opcode == 0x2:  # binary (e.g. preview image)
+                if not fragments:
+                    return None
+                continue
+            if opcode == 0x1:  # text
+                collecting_text = True
+                fragments = [payload]
+            elif opcode == 0x0 and collecting_text:
+                fragments.append(payload)
+            else:
+                continue
+
+            if fin and collecting_text:
+                try:
+                    data = json.loads(b"".join(fragments).decode("utf-8"))
+                    return data if isinstance(data, dict) else None
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    return None
+        return None
+
+
+def iter_comfyui_job(
+    prompt_graph: dict[str, Any],
+    client_id: str,
+    node_labels: dict[str, str],
+    step_node_offsets: dict[str, tuple[int, int]],
+    total_steps_hint: int = 0,
+    post_sampling_nodes: tuple[str, ...] = (),
+    decode_buffer_s: float = 2.0,
+    comfyui_url: str = COMFYUI_URL,
+    timeout_s: float = GENERATION_TIMEOUT_S,
+) -> Iterator[tuple[str, Any]]:
+    """Submit a ComfyUI job and stream ('submitted', id), ('progress', info), ('done', history)."""
+    ws: _SimpleComfyWS | None = None
+    try:
+        ws = _SimpleComfyWS(comfyui_url, client_id, connect_timeout_s=3.0)
+    except Exception:  # noqa: BLE001
+        ws = None
+
+    try:
+        prompt_id = submit_prompt(prompt_graph, client_id, comfyui_url)
+        yield ("submitted", prompt_id)
+
+        job_started = time.monotonic()
+        deadline = job_started + timeout_s
+        last_history_check = 0.0
+        last_progress_emit = 0.0
+
+        current_node: str | None = None
+        current_phase = "Vorbereitung & Modell-Laden"
+        step = 0
+        max_steps = max(0, int(total_steps_hint))
+        sampling_started_at: float | None = None
+        post_started_at: float | None = None
+
+        def _make_progress_payload() -> dict[str, Any]:
+            now = time.monotonic()
+            job_elapsed = now - job_started
+            if post_started_at is not None or (
+                current_node is not None and current_node in post_sampling_nodes
+            ):
+                p_start = post_started_at or now
+                frac = 0.95
+                eta: float | None = max(1.0, decode_buffer_s - (now - p_start))
+            elif max_steps > 0 and sampling_started_at is not None:
+                clamped = min(max_steps, max(0, step))
+                frac = 0.05 + 0.87 * (clamped / max_steps)
+                if clamped >= 1:
+                    s_elapsed = max(0.05, now - sampling_started_at)
+                    eta = max(1.0, (max_steps - clamped) * (s_elapsed / clamped) + decode_buffer_s)
+                else:
+                    eta = None
+            else:
+                frac = 0.05
+                eta = None
+            return {
+                "prompt_id": prompt_id,
+                "phase": current_phase,
+                "node": current_node,
+                "step": step,
+                "max_steps": max_steps,
+                "fraction": frac,
+                "elapsed_s": job_elapsed,
+                "eta_s": eta,
+            }
+
+        yield ("progress", _make_progress_payload())
+        last_progress_emit = time.monotonic()
+
+        while time.monotonic() < deadline:
+            force_history_check = False
+            got_ws_update = False
+
+            if ws is not None and not ws.closed:
+                burst_end = time.monotonic() + 0.75
+                while time.monotonic() < burst_end:
+                    try:
+                        msg = ws.recv_json(timeout_s=0.2)
+                    except (OSError, TimeoutError, struct.error, ValueError):
+                        ws.close()
+                        break
+                    if msg is None:
+                        break
+                    msg_type = msg.get("type")
+                    data = msg.get("data")
+                    if not isinstance(data, dict):
+                        continue
+                    msg_pid = data.get("prompt_id")
+                    if msg_pid and msg_pid != prompt_id:
+                        continue
+
+                    if msg_type == "executing":
+                        node = data.get("node")
+                        if node is None:
+                            force_history_check = True
+                            break
+                        current_node = str(node)
+                        current_phase = node_labels.get(
+                            current_node, f"Verarbeite Node {current_node}"
+                        )
+                        if (
+                            current_node in post_sampling_nodes
+                            and post_started_at is None
+                        ):
+                            post_started_at = time.monotonic()
+                        elif (
+                            current_node in step_node_offsets
+                            and sampling_started_at is None
+                        ):
+                            sampling_started_at = time.monotonic()
+                        got_ws_update = True
+                    elif msg_type == "progress":
+                        val = int(data.get("value", 0) or 0)
+                        max_val = int(data.get("max", 0) or 0)
+                        node_key = str(data.get("node") or current_node or "")
+                        if node_key in step_node_offsets:
+                            offset, local_budget = step_node_offsets[node_key]
+                            if max_val > 0 and max_val <= local_budget:
+                                step = offset + val
+                                max_steps = total_steps_hint or (offset + max_val)
+                            else:
+                                step = val
+                                max_steps = max_val or total_steps_hint or 0
+                        else:
+                            step = val
+                            max_steps = max_val or total_steps_hint or 0
+                        if sampling_started_at is None:
+                            sampling_started_at = time.monotonic()
+                        got_ws_update = True
+                    elif msg_type == "execution_error":
+                        node_id = data.get("node_id", "?")
+                        node_type = data.get("node_type", "?")
+                        exc_msg = data.get("exception_message", "Unbekannter Fehler")
+                        raise RuntimeError(
+                            f"ComfyUI-Fehler in Node {node_id} ({node_type}): {exc_msg}"
+                        )
+            else:
+                time.sleep(0.8)
+
+            now = time.monotonic()
+            if force_history_check or (now - last_history_check >= 1.2):
+                last_history_check = now
+                entry = _check_prompt_history(prompt_id, comfyui_url)
+                if entry is not None:
+                    yield ("done", entry)
+                    return
+
+            if got_ws_update or (now - last_progress_emit >= 0.9):
+                last_progress_emit = now
+                yield ("progress", _make_progress_payload())
+
+        raise TimeoutError(
+            f"Zeitüberschreitung nach {int(timeout_s)}s beim Warten auf Prompt {prompt_id}."
+        )
+    finally:
+        if ws is not None:
+            ws.close()
 
 
 def fetch_output_image(
@@ -1600,6 +2206,89 @@ def fetch_output_video(
     return str(out_path)
 
 
+_QWEN_BASE_NODE_LABELS: dict[str, str] = {
+    QWEN_NODE_LOAD_IMAGE: "Eingabebild laden",
+    QWEN_NODE_LOAD_REF_IMAGE: "Referenzbild laden",
+    QWEN_NODE_UNET_LOADER: "Qwen Diffusion-Modell laden",
+    QWEN_NODE_CLIP_LOADER: "Qwen3-VL Text-Encoder laden",
+    QWEN_NODE_VAE_LOADER: "Qwen VAE laden",
+    QWEN_NODE_LORA_LOADER: "LoRA anwenden",
+    QWEN_NODE_CACHE: "KV-Cache initialisieren",
+    QWEN_NODE_CFG_NORM: "CFGNorm vorbereiten",
+    QWEN_NODE_TEXT_ENCODE: "Prompt & Bild enkodieren",
+    QWEN_NODE_KSAMPLER: "Sampling (Qwen-Image-2.1)",
+    QWEN_NODE_VAE_DECODE: "VAE-Decode",
+    QWEN_NODE_SAVE_IMAGE: "Bild speichern",
+}
+
+_QWEN_INPAINT_NODE_LABELS: dict[str, str] = {
+    **_QWEN_BASE_NODE_LABELS,
+    QWEN_INPAINT_NODE_SCALE_WORK: "Arbeitsauflösung skalieren",
+    QWEN_INPAINT_NODE_VAE_ENCODE: "Original-Latent enkodieren",
+    QWEN_INPAINT_NODE_SCALE_OUT: "Zurückskalieren",
+    QWEN_INPAINT_NODE_LOAD_MASK: "Maske laden",
+    QWEN_INPAINT_NODE_IMAGE_TO_MASK: "Maske konvertieren",
+    QWEN_INPAINT_NODE_GROW_MASK: "Maske erweitern (Grow)",
+    QWEN_INPAINT_NODE_MASK_TO_IMAGE: "Maske vorbereiten",
+    QWEN_INPAINT_NODE_MASK_BLUR: "Maske weichzeichnen (Blur)",
+    QWEN_INPAINT_NODE_BLUR_TO_MASK: "Weiche Maske anwenden",
+    QWEN_INPAINT_NODE_GRAIN: "Haut-Korn (Grain) anwenden",
+    QWEN_INPAINT_NODE_COMPOSITE: "Stitch-Back aufs Original",
+    QWEN_INPAINT_NODE_FLORENCE_LOADER: "Auto-Maske: Florence-2 laden",
+    QWEN_INPAINT_NODE_FLORENCE_RUN: "Auto-Maske: Florence-2 Erkennung",
+    QWEN_INPAINT_NODE_FLORENCE_COORDS: "Auto-Maske: Koordinaten",
+    QWEN_INPAINT_NODE_SAM2_LOADER: "Auto-Maske: SAM2 laden",
+    QWEN_INPAINT_NODE_SAM2_SEG: "Auto-Maske: SAM2 Segmentierung",
+    QWEN_INPAINT_NODE_MASK_PREVIEW: "Masken-Vorschau erstellen",
+}
+
+
+def _build_batch_progress_html(
+    model_title: str,
+    run_idx: int,
+    total_runs: int,
+    info: dict[str, Any],
+    batch_started: float,
+    completed_durations: list[float],
+    progress: Any,
+) -> str:
+    """Compute overall batch progress fraction + ETA, update gr.Progress, and render HTML bar."""
+    job_frac = float(info.get("fraction", 0.05))
+    overall_frac = max(0.0, min(0.99, (run_idx + job_frac) / max(1, total_runs)))
+    step = int(info.get("step", 0))
+    max_steps = int(info.get("max_steps", 0))
+    phase = str(info.get("phase", "Läuft..."))
+    step_suffix = f" (Step {step}/{max_steps})" if max_steps > 0 and step > 0 else ""
+    img_prefix = f"Bild {run_idx + 1}/{total_runs} · " if total_runs > 1 else ""
+    detail = f"{img_prefix}{phase}{step_suffix}"
+
+    job_eta = info.get("eta_s")
+    batch_elapsed = time.monotonic() - batch_started
+    if job_eta is not None:
+        if total_runs > 1:
+            avg_per_img = (
+                sum(completed_durations) / len(completed_durations)
+                if completed_durations
+                else (float(info.get("elapsed_s", 0.0)) + float(job_eta))
+            )
+            eta_s: float | None = float(job_eta) + max(0, total_runs - run_idx - 1) * avg_per_img
+        else:
+            eta_s = float(job_eta)
+    else:
+        eta_s = None
+
+    if progress is not None:
+        progress(overall_frac, desc=detail)
+    return render_progress_html(
+        model_title,
+        detail=detail,
+        percent=overall_frac * 100.0,
+        elapsed_s=batch_elapsed,
+        eta_s=eta_s,
+        state="running",
+    )
+
+
 def run_qwen_edit(
     unet_name: str,
     realism_boost: bool,
@@ -1621,7 +2310,8 @@ def run_qwen_edit(
     resolution: int | float,
     cache_dtype: str,
     session_id: str | None,
-) -> Iterator[tuple[list[tuple[Image.Image, str]], Image.Image | None, str]]:
+    progress: gr.Progress = gr.Progress(),
+) -> Iterator[tuple[list[tuple[Image.Image, str]], Image.Image | None, str, str]]:
     """Run 1..N sequential VRAM-safe ComfyUI Qwen-Image-2.1 jobs and stream results to Gallery."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
@@ -1629,6 +2319,7 @@ def run_qwen_edit(
 
     gallery_items: list[tuple[Image.Image, str]] = []
     latest_image: Image.Image | None = None
+    progress_title = "Qwen-Image-2.1 (Bild-Edit / T2I)"
 
     try:
         prompt_clean = (prompt_text or "").strip()
@@ -1665,6 +2356,20 @@ def run_qwen_edit(
             else "CFGNorm=aus"
         )
 
+        progress(0.02, desc="Bereite Backend & Bilder vor...")
+        yield (
+            gallery_items,
+            latest_image,
+            render_progress_html(
+                progress_title,
+                detail="Bereite ComfyUI-Backend & Eingabebilder vor...",
+                percent=2.0,
+                elapsed_s=time.monotonic() - started,
+                state="running",
+            ),
+            "Initialisiere Qwen-Image-2.1...",
+        )
+
         _ensure_backend_vram_ready(f"{MODEL_QWEN}:{used_unet}")
         template = load_qwen_workflow_template()
 
@@ -1683,6 +2388,7 @@ def run_qwen_edit(
 
         object_info = fetch_object_info()
         used_seeds: list[int] = []
+        completed_durations: list[float] = []
         last_prompt_id = ""
         client_id = str(uuid.uuid4())
         mode_tag = (
@@ -1692,21 +2398,17 @@ def run_qwen_edit(
         )
 
         for run_idx in range(total_runs):
+            job_started = time.monotonic()
             run_seed = (
                 random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed + run_idx
             )
             used_seeds.append(run_seed)
 
-            yield (
-                gallery_items,
-                latest_image,
-                (
-                    f"Läuft (Qwen-Image-2.1 | {mode_tag} | {used_unet}): Bild {run_idx + 1}/{total_runs} | "
-                    f"Seed: {run_seed} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
-                    f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label}"
-                ),
+            running_status = (
+                f"Läuft (Qwen-Image-2.1 | {mode_tag} | {used_unet}): Bild {run_idx + 1}/{total_runs} | "
+                f"Seed: {run_seed} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label}"
             )
-
             prompt_graph = build_qwen_edit_graph(
                 template=template,
                 uploaded_image_name=uploaded_image_name,
@@ -1734,14 +2436,42 @@ def run_qwen_edit(
                     + "\n- ".join(validation_errors)
                 )
 
-            last_prompt_id = submit_prompt(prompt_graph, client_id)
-            history_entry = wait_for_result(last_prompt_id)
+            history_entry: dict[str, Any] | None = None
+            for ev_type, payload in iter_comfyui_job(
+                prompt_graph=prompt_graph,
+                client_id=client_id,
+                node_labels=_QWEN_BASE_NODE_LABELS,
+                step_node_offsets={QWEN_NODE_KSAMPLER: (0, used_steps)},
+                total_steps_hint=used_steps,
+                post_sampling_nodes=(QWEN_NODE_VAE_DECODE, QWEN_NODE_SAVE_IMAGE),
+                decode_buffer_s=2.0,
+            ):
+                if ev_type == "submitted":
+                    last_prompt_id = str(payload)
+                elif ev_type == "progress":
+                    p_html = _build_batch_progress_html(
+                        progress_title,
+                        run_idx,
+                        total_runs,
+                        payload,
+                        started,
+                        completed_durations,
+                        progress,
+                    )
+                    yield gallery_items, latest_image, p_html, running_status
+                elif ev_type == "done":
+                    history_entry = payload
+
+            if history_entry is None:
+                raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
+
             result_img = fetch_output_image(history_entry, QWEN_NODE_SAVE_IMAGE)
             if result_img is None:
                 raise RuntimeError(
                     f"Kein Ergebnisbild von Output-Node '{QWEN_NODE_SAVE_IMAGE}' erhalten."
                 )
 
+            completed_durations.append(time.monotonic() - job_started)
             latest_image = result_img
             gallery_items.append((result_img, f"Qwen #{run_idx + 1} | Seed {run_seed}"))
             elapsed = time.monotonic() - started
@@ -1753,7 +2483,14 @@ def run_qwen_edit(
                     f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                     f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | Dauer: {elapsed:.1f}s"
                 )
-                yield gallery_items, latest_image, status_msg
+                p_html = render_progress_html(
+                    progress_title,
+                    detail=f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
+                    percent=((run_idx + 1) / total_runs) * 100.0,
+                    elapsed_s=elapsed,
+                    state="cancelled",
+                )
+                yield gallery_items, latest_image, p_html, status_msg
                 return
 
             done_prefix = (
@@ -1767,15 +2504,164 @@ def run_qwen_edit(
                 f"Auflösung: {used_resolution} | Realismus-Boost: {'an' if realism_boost else 'aus'} | "
                 f"LoRAs: {lora_label} | Dauer: {elapsed:.1f}s | Letzte Prompt-ID: {last_prompt_id}"
             )
-            yield gallery_items, latest_image, status_msg
+            is_all_done = run_idx + 1 == total_runs
+            done_pct = 100.0 if is_all_done else ((run_idx + 1) / total_runs) * 100.0
+            if is_all_done:
+                progress(1.0, desc="Fertig")
+            p_html = render_progress_html(
+                progress_title,
+                detail=f"{run_idx + 1}/{total_runs} Bild(er) abgeschlossen",
+                percent=done_pct,
+                elapsed_s=elapsed,
+                state="done" if is_all_done else "running",
+            )
+            yield gallery_items, latest_image, p_html, status_msg
 
     except Exception as exc:  # noqa: BLE001
-        yield gallery_items, latest_image, f"FEHLER (Qwen-Image-2.1):\n{exc}"
+        err_html = render_progress_html(
+            progress_title,
+            detail="Ausführung fehlgeschlagen",
+            percent=0.0,
+            elapsed_s=time.monotonic() - started,
+            state="error",
+        )
+        yield gallery_items, latest_image, err_html, f"FEHLER (Qwen-Image-2.1):\n{exc}"
+
+
+def run_qwen_auto_mask_preview(
+    editor_value: Any,
+    mask_prompt: str,
+    mask_index: str,
+    mask_blur: int | float,
+    mask_grow: int | float,
+    progress: gr.Progress = gr.Progress(),
+) -> Iterator[tuple[Image.Image | None, str, str]]:
+    """Generate and stream progress for the Florence-2 + SAM2 + Grow/Blur mask preview."""
+    started = time.monotonic()
+    progress_title = "Auto-Maske (Florence-2 + SAM2)"
+    try:
+        orig_rgb = extract_editor_background(editor_value)
+        mask_prompt_clean = (mask_prompt or "").strip()
+        if not mask_prompt_clean:
+            raise ValueError("Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress').")
+
+        used_blur = max(0, min(32, int(mask_blur)))
+        used_grow = max(0, min(24, int(mask_grow)))
+        mask_index_clean = (mask_index or "").strip()
+
+        progress(0.05, desc="Prüfe Florence-2 & SAM2...")
+        yield (
+            None,
+            render_progress_html(
+                progress_title,
+                detail=f"Segmentiere '{mask_prompt_clean}'...",
+                percent=5.0,
+                elapsed_s=time.monotonic() - started,
+                state="running",
+            ),
+            f"Erzeuge Auto-Maske für '{mask_prompt_clean}'...",
+        )
+
+        object_info = fetch_object_info()
+        _ensure_florence_sam2_available(object_info)
+
+        run_tag = uuid.uuid4().hex[:10]
+        uploaded_image_name = upload_pil_image_to_comfyui(
+            orig_rgb, f"qwen_mask_preview_{run_tag}.png"
+        )
+        prompt_graph = build_qwen_auto_mask_preview_graph(
+            uploaded_image_name=uploaded_image_name,
+            mask_prompt=mask_prompt_clean,
+            mask_index=mask_index_clean,
+            mask_blur=used_blur,
+            mask_grow=used_grow,
+        )
+        validation_errors = validate_workflow_against_object_info(
+            prompt_graph, object_info
+        )
+        if validation_errors:
+            raise ValueError(
+                "Auto-Masken-Workflow-Validierung gegen /object_info fehlgeschlagen:\n- "
+                + "\n- ".join(validation_errors)
+            )
+
+        client_id = str(uuid.uuid4())
+        history_entry: dict[str, Any] | None = None
+        for ev_type, payload in iter_comfyui_job(
+            prompt_graph=prompt_graph,
+            client_id=client_id,
+            node_labels=_QWEN_INPAINT_NODE_LABELS,
+            step_node_offsets={},
+            total_steps_hint=0,
+            post_sampling_nodes=(QWEN_INPAINT_NODE_MASK_PREVIEW,),
+            decode_buffer_s=1.0,
+            timeout_s=180,
+        ):
+            if ev_type == "progress":
+                phase = str(payload.get("phase", "Segmentiere..."))
+                frac = float(payload.get("fraction", 0.2))
+                progress(frac, desc=phase)
+                yield (
+                    None,
+                    render_progress_html(
+                        progress_title,
+                        detail=phase,
+                        percent=frac * 100.0,
+                        elapsed_s=time.monotonic() - started,
+                        eta_s=payload.get("eta_s"),
+                        state="running",
+                    ),
+                    f"Auto-Maske läuft: {phase}...",
+                )
+            elif ev_type == "done":
+                history_entry = payload
+
+        if history_entry is None:
+            raise RuntimeError("ComfyUI lieferte keine Masken-Vorschau zurück.")
+
+        mask_img = fetch_output_image(history_entry, QWEN_INPAINT_NODE_MASK_PREVIEW)
+        if mask_img is None:
+            raise RuntimeError(
+                f"Keine Masken-Vorschau von Node '{QWEN_INPAINT_NODE_MASK_PREVIEW}' erhalten."
+            )
+
+        elapsed = time.monotonic() - started
+        idx_label = mask_index_clean or "alle"
+        progress(1.0, desc="Masken-Vorschau fertig")
+        yield (
+            mask_img,
+            render_progress_html(
+                progress_title,
+                detail=f"Maske für '{mask_prompt_clean}' bereit (Index: {idx_label})",
+                percent=100.0,
+                elapsed_s=elapsed,
+                state="done",
+            ),
+            (
+                f"Masken-Vorschau fertig ({elapsed:.1f}s) | Prompt: '{mask_prompt_clean}' | "
+                f"Objekt-Index: {idx_label} | Grow: {used_grow}px | Blur: {used_blur}px"
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001
+        yield (
+            None,
+            render_progress_html(
+                progress_title,
+                detail="Auto-Maske fehlgeschlagen",
+                percent=0.0,
+                elapsed_s=time.monotonic() - started,
+                state="error",
+            ),
+            f"FEHLER (Auto-Maske):\n{exc}",
+        )
 
 
 def run_qwen_contour_inpaint(
     unet_name: str,
     realism_boost: bool,
+    mask_mode: str,
+    mask_prompt: str,
+    mask_index: str,
     editor_value: Any,
     mask_override: Image.Image | None,
     prompt_text: str,
@@ -1798,7 +2684,10 @@ def run_qwen_contour_inpaint(
     resolution: int | float,
     cache_dtype: str,
     session_id: str | None,
-) -> Iterator[tuple[list[tuple[Image.Image, str]], Image.Image | None, str]]:
+    progress: gr.Progress = gr.Progress(),
+) -> Iterator[
+    tuple[list[tuple[Image.Image, str]], Image.Image | None, Image.Image | None, str, str]
+]:
     """Run 1..N contour- and fold-preserving Qwen-Image-2.1 Img2Img + Masked Stitch-Back jobs."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
@@ -1806,13 +2695,32 @@ def run_qwen_contour_inpaint(
 
     gallery_items: list[tuple[Image.Image, str]] = []
     latest_image: Image.Image | None = None
+    latest_mask_preview: Image.Image | None = None
+    progress_title = "Qwen-Image-2.1 (Kontur- & Falten-Inpaint)"
 
     try:
         prompt_clean = (prompt_text or "").strip()
         if not prompt_clean:
             raise ValueError("Bitte einen Inpainting-Prompt eingeben.")
 
-        orig_rgb, mask_rgb = extract_editor_image_and_mask(editor_value, mask_override)
+        use_auto_mask = mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT
+        mask_prompt_clean = (mask_prompt or "").strip()
+        mask_index_clean = (mask_index or "").strip()
+
+        if use_auto_mask:
+            if not mask_prompt_clean:
+                raise ValueError(
+                    "Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress')."
+                )
+            orig_rgb = extract_editor_background(editor_value)
+            mask_rgb: Image.Image | None = None
+            mask_desc = f"Auto-Maske '{mask_prompt_clean}'" + (
+                f" [idx={mask_index_clean}]" if mask_index_clean else ""
+            )
+        else:
+            orig_rgb, mask_rgb = extract_editor_image_and_mask(editor_value, mask_override)
+            mask_desc = "Manuell (Pinsel/Upload)"
+
         orig_w, orig_h = orig_rgb.size
 
         final_prompt = compose_qwen_prompt(prompt_clean, bool(realism_boost))
@@ -1851,39 +2759,57 @@ def run_qwen_contour_inpaint(
             else "CFGNorm=aus"
         )
 
+        progress(0.02, desc="Bereite Backend & Maske vor...")
+        yield (
+            gallery_items,
+            latest_image,
+            latest_mask_preview,
+            render_progress_html(
+                progress_title,
+                detail=f"Bereite Backend & {mask_desc} vor...",
+                percent=2.0,
+                elapsed_s=time.monotonic() - started,
+                state="running",
+            ),
+            f"Initialisiere Kontur-Inpaint ({mask_desc})...",
+        )
+
         # Keep same backend family key as Qwen Edit so VRAM is preserved across both Qwen profiles
         _ensure_backend_vram_ready(f"{MODEL_QWEN}:{used_unet}")
         template = load_qwen_inpaint_workflow_template()
+
+        object_info = fetch_object_info()
+        if use_auto_mask:
+            _ensure_florence_sam2_available(object_info)
 
         run_tag = uuid.uuid4().hex[:10]
         uploaded_image_name = upload_pil_image_to_comfyui(
             orig_rgb, f"qwen_inpaint_orig_{run_tag}.png"
         )
-        uploaded_mask_name = upload_pil_image_to_comfyui(
-            mask_rgb, f"qwen_inpaint_mask_{run_tag}.png"
-        )
+        uploaded_mask_name: str | None = None
+        if mask_rgb is not None:
+            uploaded_mask_name = upload_pil_image_to_comfyui(
+                mask_rgb, f"qwen_inpaint_mask_{run_tag}.png"
+            )
 
-        object_info = fetch_object_info()
         used_seeds: list[int] = []
+        completed_durations: list[float] = []
         last_prompt_id = ""
         client_id = str(uuid.uuid4())
 
         for run_idx in range(total_runs):
+            job_started = time.monotonic()
             run_seed = (
                 random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed + run_idx
             )
             used_seeds.append(run_seed)
 
-            yield (
-                gallery_items,
-                latest_image,
-                (
-                    f"Läuft (Qwen-Image-2.1 Kontur-Inpaint | {used_unet}): Bild {run_idx + 1}/{total_runs} | "
-                    f"Original {orig_w}×{orig_h} → Work {work_w}×{work_h} | Denoise: {used_denoise:.2f} | "
-                    f"Mask Grow: {used_grow}px, Blur: {used_blur}px | Grain: {grain_label} | Seed: {run_seed} | "
-                    f"Steps: {used_steps} ({used_sampler}/{used_scheduler}) | CFG: {used_cfg:.1f} ({cfg_norm_label}) | "
-                    f"LoRAs: {lora_label}"
-                ),
+            running_status = (
+                f"Läuft (Qwen-Image-2.1 Kontur-Inpaint | {used_unet} | {mask_desc}): Bild {run_idx + 1}/{total_runs} | "
+                f"Original {orig_w}×{orig_h} → Work {work_w}×{work_h} | Denoise: {used_denoise:.2f} | "
+                f"Mask Grow: {used_grow}px, Blur: {used_blur}px | Grain: {grain_label} | Seed: {run_seed} | "
+                f"Steps: {used_steps} ({used_sampler}/{used_scheduler}) | CFG: {used_cfg:.1f} ({cfg_norm_label}) | "
+                f"LoRAs: {lora_label}"
             )
 
             prompt_graph = build_qwen_contour_inpaint_graph(
@@ -1908,6 +2834,9 @@ def run_qwen_contour_inpaint(
                 cfg_norm_strength=used_cfg_norm,
                 resolution=used_resolution,
                 cache_dtype=cache_dtype,
+                mask_mode=mask_mode,
+                mask_prompt=mask_prompt_clean,
+                mask_index=mask_index_clean,
             )
 
             validation_errors = validate_workflow_against_object_info(
@@ -1919,14 +2848,59 @@ def run_qwen_contour_inpaint(
                     + "\n- ".join(validation_errors)
                 )
 
-            last_prompt_id = submit_prompt(prompt_graph, client_id)
-            history_entry = wait_for_result(last_prompt_id)
+            history_entry: dict[str, Any] | None = None
+            for ev_type, payload in iter_comfyui_job(
+                prompt_graph=prompt_graph,
+                client_id=client_id,
+                node_labels=_QWEN_INPAINT_NODE_LABELS,
+                step_node_offsets={QWEN_NODE_KSAMPLER: (0, used_steps)},
+                total_steps_hint=used_steps,
+                post_sampling_nodes=(
+                    QWEN_NODE_VAE_DECODE,
+                    QWEN_INPAINT_NODE_SCALE_OUT,
+                    QWEN_INPAINT_NODE_GRAIN,
+                    QWEN_INPAINT_NODE_COMPOSITE,
+                    QWEN_NODE_SAVE_IMAGE,
+                ),
+                decode_buffer_s=2.5,
+            ):
+                if ev_type == "submitted":
+                    last_prompt_id = str(payload)
+                elif ev_type == "progress":
+                    p_html = _build_batch_progress_html(
+                        progress_title,
+                        run_idx,
+                        total_runs,
+                        payload,
+                        started,
+                        completed_durations,
+                        progress,
+                    )
+                    yield (
+                        gallery_items,
+                        latest_image,
+                        latest_mask_preview,
+                        p_html,
+                        running_status,
+                    )
+                elif ev_type == "done":
+                    history_entry = payload
+
+            if history_entry is None:
+                raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
+
+            mask_preview_img = fetch_output_image(
+                history_entry, QWEN_INPAINT_NODE_MASK_PREVIEW
+            )
+            if mask_preview_img is not None:
+                latest_mask_preview = mask_preview_img
             result_img = fetch_output_image(history_entry, QWEN_NODE_SAVE_IMAGE)
             if result_img is None:
                 raise RuntimeError(
                     f"Kein Ergebnisbild von Output-Node '{QWEN_NODE_SAVE_IMAGE}' erhalten."
                 )
 
+            completed_durations.append(time.monotonic() - job_started)
             latest_image = result_img
             gallery_items.append(
                 (result_img, f"Kontur-Inpaint #{run_idx + 1} | Seed {run_seed}")
@@ -1936,11 +2910,24 @@ def run_qwen_contour_inpaint(
 
             if cancel_event.is_set() and run_idx + 1 < total_runs:
                 status_msg = (
-                    f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern | Qwen Kontur-Inpaint ({used_unet}) | "
+                    f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern | Qwen Kontur-Inpaint ({used_unet} | {mask_desc}) | "
                     f"Denoise: {used_denoise:.2f} | Grow: {used_grow}px | Blur: {used_blur}px | Grain: {grain_label} | "
                     f"Seeds: {seeds_str} | Dauer: {elapsed:.1f}s"
                 )
-                yield gallery_items, latest_image, status_msg
+                p_html = render_progress_html(
+                    progress_title,
+                    detail=f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
+                    percent=((run_idx + 1) / total_runs) * 100.0,
+                    elapsed_s=elapsed,
+                    state="cancelled",
+                )
+                yield (
+                    gallery_items,
+                    latest_image,
+                    latest_mask_preview,
+                    p_html,
+                    status_msg,
+                )
                 return
 
             done_prefix = (
@@ -1949,16 +2936,69 @@ def run_qwen_contour_inpaint(
                 else f"Fertig: {run_idx + 1}/{total_runs} (nächstes Bild startet...)"
             )
             status_msg = (
-                f"{done_prefix} | Qwen Kontur-Inpaint ({used_unet}) | {orig_w}×{orig_h} (Work {work_w}×{work_h}) | "
+                f"{done_prefix} | Qwen Kontur-Inpaint ({used_unet} | {mask_desc}) | {orig_w}×{orig_h} (Work {work_w}×{work_h}) | "
                 f"Denoise: {used_denoise:.2f} | Mask Grow: {used_grow}px | Blur: {used_blur}px | Grain: {grain_label} | "
                 f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                 f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | "
                 f"Dauer: {elapsed:.1f}s | Letzte Prompt-ID: {last_prompt_id}"
             )
-            yield gallery_items, latest_image, status_msg
+            is_all_done = run_idx + 1 == total_runs
+            done_pct = 100.0 if is_all_done else ((run_idx + 1) / total_runs) * 100.0
+            if is_all_done:
+                progress(1.0, desc="Fertig")
+            p_html = render_progress_html(
+                progress_title,
+                detail=f"{run_idx + 1}/{total_runs} Bild(er) abgeschlossen ({mask_desc})",
+                percent=done_pct,
+                elapsed_s=elapsed,
+                state="done" if is_all_done else "running",
+            )
+            yield (
+                gallery_items,
+                latest_image,
+                latest_mask_preview,
+                p_html,
+                status_msg,
+            )
 
     except Exception as exc:  # noqa: BLE001
-        yield gallery_items, latest_image, f"FEHLER (Qwen Kontur-Inpaint):\n{exc}"
+        err_html = render_progress_html(
+            progress_title,
+            detail="Kontur-Inpaint fehlgeschlagen",
+            percent=0.0,
+            elapsed_s=time.monotonic() - started,
+            state="error",
+        )
+        yield (
+            gallery_items,
+            latest_image,
+            latest_mask_preview,
+            err_html,
+            f"FEHLER (Qwen Kontur-Inpaint):\n{exc}",
+        )
+
+
+_WAN_NODE_LABELS: dict[str, str] = {
+    WAN_NODE_LOAD_IMAGE: "Startbild laden",
+    WAN_NODE_UNET_HIGH: "Wan High-Noise-Modell laden",
+    WAN_NODE_UNET_LOW: "Wan Low-Noise-Modell laden",
+    WAN_NODE_CLIP: "UMT5 Text-Encoder laden",
+    WAN_NODE_VAE: "Wan VAE laden",
+    WAN_NODE_LORA_HIGH: "High-Noise Speed-LoRA laden",
+    WAN_NODE_LORA_LOW: "Low-Noise Speed-LoRA laden",
+    WAN_NODE_POWER_LORA_HIGH: "High-Noise LoRAs anwenden",
+    WAN_NODE_POWER_LORA_LOW: "Low-Noise LoRAs anwenden",
+    WAN_NODE_SHIFT_HIGH: "Shift (High) setzen",
+    WAN_NODE_SHIFT_LOW: "Shift (Low) setzen",
+    WAN_NODE_POS_PROMPT: "Positiv-Prompt enkodieren",
+    WAN_NODE_NEG_PROMPT: "Negativ-Prompt enkodieren",
+    WAN_NODE_I2V: "I2V Video-Latent erzeugen",
+    WAN_NODE_KSAMPLER_HIGH: "Sampling High-Noise (Pass 1/2)",
+    WAN_NODE_KSAMPLER_LOW: "Sampling Low-Noise (Pass 2/2)",
+    WAN_NODE_VAE_DECODE: "VAE-Decode (Frames)",
+    WAN_NODE_CREATE_VIDEO: "Video-Frames zusammenbauen",
+    WAN_NODE_SAVE_VIDEO: "MP4-Export (H.264)",
+}
 
 
 def run_wan_i2v(
@@ -1984,11 +3024,13 @@ def run_wan_i2v(
     low_lora_3: str,
     low_strength_3: float,
     session_id: str | None,
-) -> Iterator[tuple[str | None, str]]:
+    progress: gr.Progress = gr.Progress(),
+) -> Iterator[tuple[str | None, str, str]]:
     """Run a Wan 2.2 I2V 14B ComfyUI job and return the generated H.264 MP4 video."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
     cancel_event.clear()
+    progress_title = "Wan 2.2 I2V 14B (Bild → Video)"
 
     try:
         if start_image is None:
@@ -2027,14 +3069,23 @@ def run_wan_i2v(
         )
         used_low_speed = float(lightning_low_strength)
 
+        running_status = (
+            f"Läuft (Wan 2.2 I2V 14B | {mode}): {width}×{height} | "
+            f"{frame_count} Frames (~{frame_count / WAN_FPS:.1f}s @ {WAN_FPS} FPS) | "
+            f"Seed: {run_seed} | Low-Speed: {used_low_speed:.2f} | "
+            f"High: {high_label} | Low: {low_label}..."
+        )
+        progress(0.02, desc="Bereite Wan 2.2 Backend vor...")
         yield (
             None,
-            (
-                f"Läuft (Wan 2.2 I2V 14B | {mode}): {width}×{height} | "
-                f"{frame_count} Frames (~{frame_count / WAN_FPS:.1f}s @ {WAN_FPS} FPS) | "
-                f"Seed: {run_seed} | Low-Speed: {used_low_speed:.2f} | "
-                f"High: {high_label} | Low: {low_label}..."
+            render_progress_html(
+                progress_title,
+                detail=f"Bereite Wan 2.2 I2V vor ({width}×{height}, {frame_count} Frames)...",
+                percent=2.0,
+                elapsed_s=time.monotonic() - started,
+                state="running",
             ),
+            running_status,
         )
 
         _ensure_backend_vram_ready(MODEL_WAN)
@@ -2071,8 +3122,48 @@ def run_wan_i2v(
                 + "\n- ".join(validation_errors)
             )
 
-        prompt_id = submit_prompt(prompt_graph, str(uuid.uuid4()))
-        history_entry = wait_for_result(prompt_id)
+        use_lightning = mode == WAN_MODE_LIGHTNING
+        total_steps = 4 if use_lightning else 20
+        split_step = 2 if use_lightning else 10
+        client_id = str(uuid.uuid4())
+        prompt_id = ""
+        history_entry: dict[str, Any] | None = None
+
+        for ev_type, payload in iter_comfyui_job(
+            prompt_graph=prompt_graph,
+            client_id=client_id,
+            node_labels=_WAN_NODE_LABELS,
+            step_node_offsets={
+                WAN_NODE_KSAMPLER_HIGH: (0, split_step),
+                WAN_NODE_KSAMPLER_LOW: (split_step, total_steps - split_step),
+            },
+            total_steps_hint=total_steps,
+            post_sampling_nodes=(
+                WAN_NODE_VAE_DECODE,
+                WAN_NODE_CREATE_VIDEO,
+                WAN_NODE_SAVE_VIDEO,
+            ),
+            decode_buffer_s=6.0,
+        ):
+            if ev_type == "submitted":
+                prompt_id = str(payload)
+            elif ev_type == "progress":
+                p_html = _build_batch_progress_html(
+                    progress_title,
+                    0,
+                    1,
+                    payload,
+                    started,
+                    [],
+                    progress,
+                )
+                yield None, p_html, running_status
+            elif ev_type == "done":
+                history_entry = payload
+
+        if history_entry is None:
+            raise RuntimeError("ComfyUI lieferte kein Video-Ergebnis zurück.")
+
         video_path = fetch_output_video(history_entry, WAN_NODE_SAVE_VIDEO)
         if video_path is None:
             raise RuntimeError(
@@ -2080,6 +3171,7 @@ def run_wan_i2v(
             )
 
         elapsed = time.monotonic() - started
+        progress(1.0, desc="Video fertig")
         status_msg = (
             f"OK (Wan 2.2 I2V 14B) | Modus: {mode} | {width}×{height} | "
             f"{frame_count} Frames ({WAN_FPS} FPS) | Seed: {run_seed} | "
@@ -2087,10 +3179,24 @@ def run_wan_i2v(
             f"High: {high_label} | Low: {low_label} | "
             f"Dauer: {elapsed:.1f}s | Prompt-ID: {prompt_id}"
         )
-        yield video_path, status_msg
+        done_html = render_progress_html(
+            progress_title,
+            detail=f"Video erstellt ({width}×{height}, {frame_count} Frames @ {WAN_FPS} FPS)",
+            percent=100.0,
+            elapsed_s=elapsed,
+            state="done",
+        )
+        yield video_path, done_html, status_msg
 
     except Exception as exc:  # noqa: BLE001
-        yield None, f"FEHLER (Wan 2.2 I2V):\n{exc}"
+        err_html = render_progress_html(
+            progress_title,
+            detail="Videogenerierung fehlgeschlagen",
+            percent=0.0,
+            elapsed_s=time.monotonic() - started,
+            state="error",
+        )
+        yield None, err_html, f"FEHLER (Wan 2.2 I2V):\n{exc}"
 
 
 def build_ui() -> gr.Blocks:
@@ -2535,8 +3641,38 @@ def build_ui() -> gr.Blocks:
                             value=True,
                             scale=2,
                         )
+                    qwen_inpaint_mask_mode_in = gr.Radio(
+                        choices=[
+                            QWEN_INPAINT_MASK_MODE_PROMPT,
+                            QWEN_INPAINT_MASK_MODE_MANUAL,
+                        ],
+                        value=QWEN_INPAINT_MASK_MODE_PROMPT,
+                        label="Maskierungs-Quelle",
+                        info="Auto-Maske erzeugt die Maske automatisch per Text-Prompt (Florence-2 + SAM2). Manuell nutzt deine Pinsel-Maskierung oder eine hochgeladene Maske.",
+                    )
+                    with gr.Group(visible=True) as qwen_inpaint_auto_mask_group:
+                        with gr.Row():
+                            qwen_inpaint_mask_prompt_in = gr.Textbox(
+                                label="Masken-Prompt (Objekt)",
+                                info="Englische Objektbezeichnung für automatische Segmentierung (z. B. clothing, dress, shirt, jeans, underwear).",
+                                value=QWEN_INPAINT_DEFAULT_MASK_PROMPT,
+                                placeholder="z. B. clothing, shirt, dress, skirt, top, jeans, underwear",
+                                scale=3,
+                            )
+                            qwen_inpaint_mask_index_in = gr.Textbox(
+                                label="Objekt-Index (optional)",
+                                info="Leer = alle Treffer; z. B. 0 oder 0,1.",
+                                value="",
+                                placeholder="leer = alle",
+                                scale=1,
+                            )
+                            qwen_inpaint_preview_mask_btn = gr.Button(
+                                "Nur Maske testen (Vorschau)",
+                                variant="secondary",
+                                scale=1,
+                            )
                     qwen_inpaint_editor_in = gr.ImageEditor(
-                        label="Originalbild + Pinsel-Maskierung (Kleidungsstück übermalen)",
+                        label="Originalbild (Auto-Maske: nur Bild hochladen | Manuell: Bereich übermalen)",
                         type="pil",
                         image_mode="RGBA",
                         format="png",
@@ -2726,6 +3862,13 @@ def build_ui() -> gr.Blocks:
                     height=560,
                     visible=True,
                 )
+                qwen_inpaint_mask_preview_out = gr.Image(
+                    label="Masken-Vorschau (Kontur-Inpaint)",
+                    type="pil",
+                    interactive=False,
+                    height=240,
+                    visible=False,
+                )
                 send_to_wan_btn = gr.Button(
                     "Letztes Qwen-Bild → Wan 2.2 I2V übernehmen",
                     variant="secondary",
@@ -2735,6 +3878,14 @@ def build_ui() -> gr.Blocks:
                     label="Generiertes Video (Wan 2.2 I2V 14B – H.264 MP4)",
                     height=560,
                     visible=False,
+                )
+                progress_html_out = gr.HTML(
+                    value=render_progress_html(
+                        "Bereit",
+                        "Wähle ein Modell und starte eine Generierung.",
+                        percent=0.0,
+                        state="idle",
+                    )
                 )
                 status_out = gr.Textbox(
                     label="Status / Fehler",
@@ -2750,6 +3901,7 @@ def build_ui() -> gr.Blocks:
                 wan_panel,
                 qwen_inpaint_panel,
                 result_out,
+                qwen_inpaint_mask_preview_out,
                 send_to_wan_btn,
                 video_out,
                 active_model_state,
@@ -2874,7 +4026,7 @@ def build_ui() -> gr.Blocks:
                 qwen_cache_dtype_in,
                 session_id_state,
             ],
-            outputs=[result_out, last_qwen_image_state, status_out],
+            outputs=[result_out, last_qwen_image_state, progress_html_out, status_out],
         )
         qwen_cancel_btn.click(
             fn=request_cancel,
@@ -2922,11 +4074,31 @@ def build_ui() -> gr.Blocks:
             inputs=[],
             outputs=qwen_inpaint_preset_outputs,
         )
+        qwen_inpaint_mask_mode_in.change(
+            fn=on_qwen_inpaint_mask_mode_change,
+            inputs=[qwen_inpaint_mask_mode_in],
+            outputs=[qwen_inpaint_auto_mask_group],
+            queue=False,
+        )
+        qwen_inpaint_preview_mask_btn.click(
+            fn=run_qwen_auto_mask_preview,
+            inputs=[
+                qwen_inpaint_editor_in,
+                qwen_inpaint_mask_prompt_in,
+                qwen_inpaint_mask_index_in,
+                qwen_inpaint_mask_blur_in,
+                qwen_inpaint_mask_grow_in,
+            ],
+            outputs=[qwen_inpaint_mask_preview_out, progress_html_out, status_out],
+        )
         qwen_inpaint_run_btn.click(
             fn=run_qwen_contour_inpaint,
             inputs=[
                 qwen_inpaint_unet_in,
                 qwen_inpaint_realism_in,
+                qwen_inpaint_mask_mode_in,
+                qwen_inpaint_mask_prompt_in,
+                qwen_inpaint_mask_index_in,
                 qwen_inpaint_editor_in,
                 qwen_inpaint_mask_override_in,
                 qwen_inpaint_prompt_in,
@@ -2950,7 +4122,13 @@ def build_ui() -> gr.Blocks:
                 qwen_inpaint_cache_dtype_in,
                 session_id_state,
             ],
-            outputs=[result_out, last_qwen_image_state, status_out],
+            outputs=[
+                result_out,
+                last_qwen_image_state,
+                qwen_inpaint_mask_preview_out,
+                progress_html_out,
+                status_out,
+            ],
         )
         qwen_inpaint_cancel_btn.click(
             fn=request_cancel,
@@ -2968,6 +4146,7 @@ def build_ui() -> gr.Blocks:
                 wan_panel,
                 qwen_inpaint_panel,
                 result_out,
+                qwen_inpaint_mask_preview_out,
                 send_to_wan_btn,
                 video_out,
                 active_model_state,
@@ -2989,7 +4168,7 @@ def build_ui() -> gr.Blocks:
                 *wan_slot_components,
                 session_id_state,
             ],
-            outputs=[video_out, status_out],
+            outputs=[video_out, progress_html_out, status_out],
         )
 
     return demo

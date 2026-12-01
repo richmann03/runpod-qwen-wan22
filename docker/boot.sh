@@ -28,6 +28,8 @@ mkdir -p \
   "${WORKSPACE_DIR}/ComfyUI/models/vae" \
   "${WORKSPACE_DIR}/ComfyUI/models/loras/wan22/high" \
   "${WORKSPACE_DIR}/ComfyUI/models/loras/wan22/low" \
+  "${WORKSPACE_DIR}/ComfyUI/models/LLM" \
+  "${WORKSPACE_DIR}/ComfyUI/models/sam2" \
   "${WORKSPACE_DIR}/output" \
   "${WORKSPACE_DIR}/input" \
   "${WORKSPACE_DIR}/.cache/huggingface" \

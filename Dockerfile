@@ -31,6 +31,14 @@ RUN git clone --depth 1 "https://github.com/comfyanonymous/ComfyUI.git" /opt/Com
     git clone --depth 1 "https://github.com/rgthree/rgthree-comfy.git" /opt/ComfyUI/custom_nodes/rgthree-comfy && \
     if [ -s /opt/ComfyUI/custom_nodes/rgthree-comfy/requirements.txt ]; then \
       /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python -r /opt/ComfyUI/custom_nodes/rgthree-comfy/requirements.txt; \
+    fi && \
+    git clone --depth 1 "https://github.com/kijai/ComfyUI-Florence2.git" /opt/ComfyUI/custom_nodes/ComfyUI-Florence2 && \
+    if [ -s /opt/ComfyUI/custom_nodes/ComfyUI-Florence2/requirements.txt ]; then \
+      /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python -r /opt/ComfyUI/custom_nodes/ComfyUI-Florence2/requirements.txt; \
+    fi && \
+    git clone --depth 1 "https://github.com/kijai/ComfyUI-segment-anything-2.git" /opt/ComfyUI/custom_nodes/ComfyUI-segment-anything-2 && \
+    if [ -s /opt/ComfyUI/custom_nodes/ComfyUI-segment-anything-2/requirements.txt ]; then \
+      /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python -r /opt/ComfyUI/custom_nodes/ComfyUI-segment-anything-2/requirements.txt; \
     fi
 
 # Layer 4: Application code, validated workflows, and boot scripts
