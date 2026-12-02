@@ -38,7 +38,7 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | `.github/workflows/build-image.yml` | — | Baut automatisch `ghcr.io/richmann03/runpod-qwen-wan22:v1` (`linux/amd64`) bei Push auf `main` |
 | `docker/entrypoint.sh` & `docker/boot.sh` | `/opt/app/entrypoint.sh`, `/opt/app/boot.sh` | Startet SSH/Jupyter (`/start.sh`), legt `/workspace/ComfyUI/models/{...,LLM,sam2}` an, verlinkt `/opt/ComfyUI/{models,output,input}` → `/workspace/`, startet Auto-Download, ComfyUI (`8188`) & Gradio (`7860`) |
 | `docker/download_models.py` | `/opt/app/download_models.py` | Atomarer Download der HF-Modelle & 5 Civitai-LoRAs (abschaltbar per `DOWNLOAD_QWEN=0` / `DOWNLOAD_WAN22=0` / `DOWNLOAD_CIVITAI_LORAS=0`) |
-| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): Modell-Umschalter, VRAM-`/free`, Florence-2/SAM2-Auto-Maske, 4 Kontur-Inpaint-Presets (inkl. Durchscheinend), Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
+| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): Modell-Umschalter, VRAM-`/free`, Preset `turbonu` & Bulk-Stapelverarbeitung (inkl. ZIP-Download), Florence-2/SAM2-Auto-Maske & Pinsel-Editor, 6 Kontur-Inpaint-Presets, Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
 | `workflows/qwen_21_edit_api.json` | `/opt/app/workflows/qwen_21_edit_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 |
 | `workflows/qwen_21_contour_inpaint_api.json` | `/opt/app/workflows/qwen_21_contour_inpaint_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 Kontur- & Falten-Inpaint |
 | `workflows/wan22_i2v_api.json` | `/opt/app/workflows/wan22_i2v_api.json` | ComfyUI-API-Workflow für Wan 2.2 I2V 14B |
@@ -92,13 +92,26 @@ Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/Comf
 - **Empfohlene Presets in der Web-UI:**
   - **Max-Qualität (Standard):** `qwen_image_2.1_bf16`, `chatrlabs-omni-lora` (`0.80`), `35 Steps`, `CFG 3.5`, `CFGNorm 1.0`, `res_multistep` / `beta`, Auflösung `0` (Originalgröße), **Fotorealismus-Boost an**.
   - **Turbo Realismus (~6× schneller):** `qwen_image_2.1_bf16` (oder `int8_convrot`), `chatrlabs-omni-lora` (`1.0`) + `chatrlabs-omni-turbo-8step` (`1.0`), `8 Steps`, `CFG 1.0` (`CFGNorm` automatisch aus), `euler` / `simple`, Auflösung `0`, **Fotorealismus-Boost an**.
+  - **`turbonu` (1-Klick-Preset + Auto-Prompt):** `qwen_image_2.1_bf16`, `chatrlabs-omni-lora` (`1.0`) + `chatrlabs-omni-turbo-8step` (`1.0`), `8 Steps`, `CFG 1.0`, `euler` / `simple`, Auflösung `0`, `KV-Cache = default`, `Anzahl Generierungen = 5`, **Fotorealismus-Boost an** (`QWEN_REALISM_POS_SUFFIX` + `QWEN_REALISM_NEG_DEFAULT`) sowie vorbelegter `<image1>`-Prompt.
+- **Bulk-Modus (Stapelverarbeitung):** Im Bereich **Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten** (`gr.File` mit Mehrfachauswahl) lassen sich mehrere Eingabebilder auf einmal hochladen. Die Web-UI arbeitet jedes Bild nacheinander mit `Anzahl Generierungen` Varianten VRAM-sicher ab, streamt alle Ergebnisse live in die Galerie und stellt ab `> 1` generiertem Bild automatisch ein **ZIP-Archiv (`Bulk-Download`)** bereit.
 - **Fotorealismus-Boost:** Ergänzt automatisch natürliche Hautporen-/Filmgrain-Cues im Prompt und hinterlegt den Anti-Plastik-Negativ-Prompt (`plastic skin, waxy skin, airbrushed, ...`).
 
 ### Qwen-Image-2.1 Kontur- & Falten-Inpaint (`workflows/qwen_21_contour_inpaint_api.json`)
-- **Zwei Masken-Modi:**
-  - **Auto-Maske per Prompt (Florence-2 + SAM2, Standard):** Regulärer Bild-Upload + englischer Masken-Prompt (z. B. `clothing`, `dress`, `blue jeans`) inkl. Button **`Nur Maske testen (Vorschau)`**. Der `gr.ImageEditor` bleibt im Auto-Modus ausgeblendet, um die Gradio-6-Upload-Schleife zu vermeiden.
-  - **Manuell per Pinsel / Masken-Upload:** Aktiviert `gr.ImageEditor` zum manuellen Übermalen oder optionalem Masken-Upload.
-- **Natives `1.0`-Edit-Latent & 4 Presets:** Verwendet den nativen Edit-Latent-Ausgang `[TextEncodeQwenImage21, 2]` kombiniert mit `InpaintModelConditioning` / `DifferentialDiffusion` (oder maskiertem Latent-Blend). Presets: **Kleidung**, **Anatomie / Haut**, **Durchscheinend** (`denoise=0.92`, `Omni LoRA 1.0`) und **Durchscheinend Pass 2** (`denoise=0.82`, `Omni LoRA 1.0`, `grain=0.03`).
+- **Zwei Masken-Modi (parallel umschaltbar):**
+  - **Auto-Maske per Prompt (Florence-2 + SAM2, Standard):** Regulärer Bild-Upload + englischer Masken-Prompt (`shirt`, `t-shirt`, `top`, `clothing`, `dress`, `jeans`) + optionaler Objekt-Index + Button **`Nur Maske testen (Vorschau)`**. Der `gr.ImageEditor` bleibt im Auto-Modus ausgeblendet (Gradio-6-Upload-Loop-Workaround).
+  - **Manuell per Pinsel / Masken-Upload:** Aktiviert `gr.ImageEditor` zum direkten Übermalen auf `image 1` sowie optionalen Upload einer binären Maske.
+- **6 Kontur-Inpaint-Presets (`gr.Dropdown` mit `.change()`-Event):**
+  Alle Felder bleiben nach Preset-Auswahl frei editierbar. Die 5 Körper-Presets arbeiten ohne 2. Referenzbild über explizite `<image1>`-Referenzierung (Hautton-, Poren-, Licht- und Grain-Abgleich zur sichtbaren Haut von `<image1>`), setzen `Denoise = 1.00` (nutzt das native leere Edit-Latent `[TextEncodeQwenImage21, 2]` statt `VAEEncode`) und befüllen den `Masken-Prompt` für Auto-Maske gleich passend mit. `ColorMatch` ist im Image/Workflow nicht als Node installiert; weiche Übergänge und Textur werden über `GrowMask` + `ImageBlur` + `ImageAddNoise` (`Haut-Korn (Grain)`) vor `ImageCompositeMasked` gesteuert.
+
+| Preset | Denoise | Mask Blur | Mask Grow | Omni-LoRA (`LoRA 1`) | Grain | Masken-Prompt | Haupt-Prompt |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| `Kleidung (Falten & Konturen)` | `0.45` | `18 px` | `6 px` | `None (0.00)` | `0.00` | `clothing` | Leer + Kleidungs-Placeholder |
+| `1. Oberkörper Front` | `1.00` | `22 px` | `10 px` | `0.90` | `0.03` | `shirt, top, upper body clothing` | Auto-Prompt (`<image1>`, Oberkörper Front) |
+| `2. Ganzer Körper Front` | `1.00` | `24 px` | `12 px` | `1.00` | `0.03` | `clothing` | Auto-Prompt (`<image1>`, Ganzer Körper Front) |
+| `3. Unterkörper Hinten` | `1.00` | `22 px` | `10 px` | `0.90` | `0.03` | `pants, skirt, shorts, lower body clothing` | Auto-Prompt (`<image1>`, Unterkörper Hinten) |
+| `4. Ganzer Körper Hinten` | `1.00` | `24 px` | `12 px` | `1.00` | `0.03` | `clothing` | Auto-Prompt (`<image1>`, Ganzer Körper Hinten) |
+| `5. Ganzer Körper (Universal)` | `1.00` | `25 px` | `12 px` | `1.00` | `0.03` | `clothing` | Auto-Prompt (`<image1>`, Universal) |
+
 - **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi.
 
 ### Praxis-Tipps: Geschwindigkeit & Körperproportionen

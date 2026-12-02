@@ -1,6 +1,6 @@
 # Projektstatus & Session-Handoff (`runpod-flux-inpaint`)
 
-Stand: **2026-12-01 19:45 CET** *(Code-Stand: Commit `2d9a3fe` auf `origin/main`)*
+Stand: **2026-12-02 21:14 CET** *(Push auf `origin/main` für automatischen GHCR-Build von `ghcr.io/richmann03/runpod-qwen-wan22:v1`)*
 
 ---
 
@@ -12,7 +12,7 @@ Stand: **2026-12-01 19:45 CET** *(Code-Stand: Commit `2d9a3fe` auf `origin/main`
 | **Account Secrets** | `CIVITAI_API_KEY` / `HF_TOKEN` | `00d0rqg54r` / `i7feupoosi` | Verschlüsselte Account-Secrets (`write-only`) für automatische Modell- & LoRA-Downloads | `$0.00` |
 | **Network Volumes** | — | — | `0` Volumes (`flux-anatomy-vol` / `346fbhbssq` in `EU-RO-1` gelöscht) | **`$0.00/Monat`** |
 | **Legacy-Template** | `flux-anatomy-inpaint` | `3821ev15kg` | Altes Volume-Template (`runpod/pytorch:2.4.0-...`), ersetzt durch `qwen-wan22-auto` (`7p1u24a455`) | `$0.00` |
-| **Pod (zuletzt `RUNNING` am 01.12. 19:41)** | `conservation_jade_dinosaur` | `5jc1b2xpca9dgv` | `NVIDIA A40` (`EU-SE-1`, Secure Cloud, Host-CUDA `13.2`, Container-Disk `120 GB`, Template `7p1u24a455`, Live-Code `2d9a3fe`) — in neuer Session immer per `list-pods` prüfen! | **`$0.59/hr`** *(+ `~$0.017/hr` Disk solange aktiv)* |
+| **Pod (aktuell `RUNNING`)** | `large_copper_elephant` | `rg7my5zc3hl3jb` | `NVIDIA RTX 6000 Ada Generation` (`US-WA-1`, Secure Cloud, Host-CUDA `13.2`, Container-Disk `120 GB`, Template `7p1u24a455`, Live-Deploy `webui/app.py` SHA-256 `60cabac9a08ebf21…` unter `/workspace/webui/app.py` & `/opt/app/webui/app.py`) — in neuer Session immer per `list-pods` prüfen! | **`$1.09/hr`** *(+ `~$0.017/hr` Disk solange aktiv)* |
 
 ### Selbststart im Browser (ohne Antigravity & ohne Network Volume)
 1. **https://console.runpod.io/deploy** öffnen (`Network Volume` leer lassen).
@@ -42,7 +42,7 @@ Stand: **2026-12-01 19:45 CET** *(Code-Stand: Commit `2d9a3fe` auf `origin/main`
 - `GEMINI.md` — Verbindliche Projektregeln **(a)** bis **(g)**
 - `Dockerfile`, `.dockerignore`, `.github/workflows/build-image.yml` — Image-Rezept & GHCR-Pipeline
 - `docker/download_models.py`, `docker/boot.sh`, `docker/entrypoint.sh` — Auto-Download & Container-Start (`LF`)
-- `webui/app.py` — Gradio Studio (`7860`, Commit `2d9a3fe`) für **Qwen-Image-2.1 (Bild-Edit / T2I)**, **Qwen-Image-2.1 (Kontur- & Falten-Inpaint)** und **Wan 2.2 I2V 14B (Bild → Video)** inkl. Florence-2/SAM2-Auto-Maske, 4 Inpaint-Presets (Kleidung, Anatomie/Haut, Durchscheinend, Durchscheinend Pass 2), Live-Fortschrittsbalken + ETA (`/ws`), `latest_result_out` Direkt-PNG-Ausgabe und Gradio-6-`ImageEditor`-Workaround (regulärer Bild-Upload im Auto-Modus)
+- `webui/app.py` — Gradio Studio (`7860`) für **Qwen-Image-2.1 (Bild-Edit / T2I)** (inkl. Preset `turbonu` mit BF16, 8 Steps, CFG 1.0, Omni + 8-Step Turbo `1.0`, `euler`/`simple`, `5` Varianten, `<image1>`-Auto-Prompt sowie Bulk-Stapelverarbeitung mehrerer Bilder inkl. ZIP-Download), **Qwen-Image-2.1 (Kontur- & Falten-Inpaint)** (paralleler Masken-Umschalter + 6 Inpaint-Presets als `gr.Dropdown`) und **Wan 2.2 I2V 14B (Bild → Video)** inkl. Live-Fortschrittsbalken + ETA (`/ws`), `latest_result_out` Direkt-PNG-Ausgabe und Gradio-6-`ImageEditor`-Workaround.
 - `workflows/qwen_21_edit_api.json`, `workflows/qwen_21_contour_inpaint_api.json`, `workflows/wan22_i2v_api.json` — Gegen `/object_info` validierte API-Workflows
 - `docs/qwen21_nodes_filtered.json` — Gefilterte Node-Schemas für Qwen-Image-2.1 (niemals `docs/object_info.json` komplett laden!)
 - `docs/wan22_loras_installed.md` — Übersicht & Stärke-Budgets der 5 kuratierten Wan-2.2-LoRAs

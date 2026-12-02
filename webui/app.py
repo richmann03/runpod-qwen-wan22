@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.parse
 import uuid
+import zipfile
 from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
@@ -98,6 +99,12 @@ QWEN_REALISM_NEG_DEFAULT = (
     "plastic skin, waxy skin, airbrushed, overly smooth skin, glossy skin, "
     "cgi, 3d render, doll, beauty filter, retouched, oversaturated"
 )
+QWEN_TURBONU_PROMPT = (
+    "replace the clothing on the person in <image1> with a natural bare body in the exact pose and camera angle of original, "
+    "keeping realistic unenhanced proportions, natural gravity, subtle skin folds and authentic skin texture. "
+    "Match the exact skin tone, ambient room lighting, shadows and camera noise of all visible skin areas in original. "
+    "Keep face, hair, limbs and background of original unchanged."
+)
 
 QWEN_NODE_LOAD_IMAGE = "1"
 QWEN_NODE_UNET_LOADER = "2"
@@ -130,25 +137,116 @@ QWEN_INPAINT_DEFAULT_DENOISE = 0.45
 QWEN_INPAINT_DEFAULT_MASK_BLUR = 18
 QWEN_INPAINT_DEFAULT_MASK_GROW = 6
 QWEN_INPAINT_DEFAULT_GRAIN = 0.0
-QWEN_INPAINT_PRESET_CLOTHES = "clothes"
-QWEN_INPAINT_PRESET_ANATOMY = "anatomy"
-QWEN_INPAINT_PRESET_SHEER = "sheer"
-QWEN_INPAINT_PRESET_SHEER_PASS2 = "sheer_pass2"
-QWEN_INPAINT_SHEER_PROMPT_DEFAULT = (
-    "Edit <image1>: replace the clothing with ultra-thin, completely sheer see-through transparent fabric "
-    "clinging tightly to the body so bare skin, realistic natural skin tone, underwear, and anatomical body contours "
-    "are clearly visible underneath, keeping realistic tension creases, natural folds, seams, exact pose, and original lighting"
+QWEN_INPAINT_PRESET_CLOTHES = "Kleidung (Falten & Konturen)"
+QWEN_INPAINT_PRESET_UPPER_FRONT = "1. Oberkörper Front"
+QWEN_INPAINT_PRESET_FULL_FRONT = "2. Ganzer Körper Front"
+QWEN_INPAINT_PRESET_LOWER_BACK = "3. Unterkörper Hinten"
+QWEN_INPAINT_PRESET_FULL_BACK = "4. Ganzer Körper Hinten"
+QWEN_INPAINT_PRESET_FULL_UNIVERSAL = "5. Ganzer Körper (Universal)"
+QWEN_INPAINT_PRESET_CHOICES = [
+    QWEN_INPAINT_PRESET_CLOTHES,
+    QWEN_INPAINT_PRESET_UPPER_FRONT,
+    QWEN_INPAINT_PRESET_FULL_FRONT,
+    QWEN_INPAINT_PRESET_LOWER_BACK,
+    QWEN_INPAINT_PRESET_FULL_BACK,
+    QWEN_INPAINT_PRESET_FULL_UNIVERSAL,
+]
+QWEN_INPAINT_CLOTHES_PLACEHOLDER = (
+    "z. B. sheer black lace bralette fabric, realistic textile weave, preserving natural folds and shadows"
 )
-QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT = (
-    "Edit <image1>: make the sheer clothing even thinner, wet-clinging, and more transparent like ultra-sheer mesh or chiffon "
-    "so realistic bare skin, natural skin pores, skin tone, underwear details, and underlying anatomical contours "
-    "show clearly through the thin cloth, keeping fine folds, tension creases, and original lighting without ghosting"
-)
-QWEN_INPAINT_SHEER_NEG_DEFAULT = (
-    f"{QWEN_REALISM_NEG_DEFAULT}, "
-    "opaque fabric, thick cloth, solid non-transparent clothing, hidden skin, covered skin, "
-    "flat texture, bodypaint, painted-on details, harsh drawn outlines, double seam ghosting"
-)
+QWEN_INPAINT_PRESETS: dict[str, dict[str, Any]] = {
+    QWEN_INPAINT_PRESET_CLOTHES: {
+        "denoise": 0.45,
+        "mask_blur": 18,
+        "mask_grow": 6,
+        "use_omni": False,
+        "omni_strength": 0.0,
+        "grain": 0.0,
+        "mask_prompt": "clothing",
+        "prompt": "",
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+    QWEN_INPAINT_PRESET_UPPER_FRONT: {
+        "denoise": 1.0,
+        "mask_blur": 22,
+        "mask_grow": 10,
+        "use_omni": True,
+        "omni_strength": 0.90,
+        "grain": 0.03,
+        "mask_prompt": "shirt, top, upper body clothing",
+        "prompt": (
+            "Edit <image1>: replace the upper-body garment on the person in <image1> with natural bare torso and chest skin, "
+            "keeping natural unenhanced proportions, relaxed soft tissue gravity and subtle natural asymmetry. "
+            "Match the exact skin tone, fine pores, ambient lighting, shadows and camera grain of the visible neck, "
+            "shoulders and arms in <image1>. Keep face, hair, arms, lower clothing and background of <image1> unchanged."
+        ),
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+    QWEN_INPAINT_PRESET_FULL_FRONT: {
+        "denoise": 1.0,
+        "mask_blur": 24,
+        "mask_grow": 12,
+        "use_omni": True,
+        "omni_strength": 1.00,
+        "grain": 0.03,
+        "mask_prompt": "clothing",
+        "prompt": (
+            "Edit <image1>: replace the clothing on the person in <image1> with a full bare body from the front, "
+            "keeping natural realistic proportions, soft tissue gravity, natural skin folds and subtle skin texture. "
+            "Match the exact skin tone, pores, ambient lighting, shadows and camera noise of the visible face, "
+            "neck, arms and hands in <image1>. Keep face, hair, exact pose and background of <image1> unchanged."
+        ),
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+    QWEN_INPAINT_PRESET_LOWER_BACK: {
+        "denoise": 1.0,
+        "mask_blur": 22,
+        "mask_grow": 10,
+        "use_omni": True,
+        "omni_strength": 0.90,
+        "grain": 0.03,
+        "mask_prompt": "pants, skirt, shorts, lower body clothing",
+        "prompt": (
+            "Edit <image1>: replace the lower-body garment on the person in <image1> with natural bare lower back, hips and upper legs from behind, "
+            "keeping realistic contours, soft tissue shape, subtle skin texture and natural creases. "
+            "Match the exact skin tone, ambient lighting, shadows and camera grain of the visible back, waist and legs in <image1>. "
+            "Keep upper body, pose and background of <image1> unchanged."
+        ),
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+    QWEN_INPAINT_PRESET_FULL_BACK: {
+        "denoise": 1.0,
+        "mask_blur": 24,
+        "mask_grow": 12,
+        "use_omni": True,
+        "omni_strength": 1.00,
+        "grain": 0.03,
+        "mask_prompt": "clothing",
+        "prompt": (
+            "Edit <image1>: replace the clothing on the person in <image1> with a full bare body from behind including back, waist, hips and legs, "
+            "keeping natural proportions, realistic contours, subtle skin pores and natural creases. "
+            "Match the exact skin tone, ambient lighting, shadows and camera grain of the visible neck, shoulders and arms in <image1>. "
+            "Keep head, hair, exact pose and background of <image1> unchanged."
+        ),
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+    QWEN_INPAINT_PRESET_FULL_UNIVERSAL: {
+        "denoise": 1.0,
+        "mask_blur": 25,
+        "mask_grow": 12,
+        "use_omni": True,
+        "omni_strength": 1.00,
+        "grain": 0.03,
+        "mask_prompt": "clothing",
+        "prompt": (
+            "Edit <image1>: replace the clothing on the person in <image1> with a natural bare body in the exact pose and camera angle of <image1>, "
+            "keeping realistic unenhanced proportions, natural gravity, subtle skin folds and authentic skin texture. "
+            "Match the exact skin tone, ambient room lighting, shadows and camera noise of all visible skin areas in <image1>. "
+            "Keep face, hair, limbs and background of <image1> unchanged."
+        ),
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+}
 QWEN_INPAINT_MASK_MODE_PROMPT = "Auto-Maske per Prompt (Florence-2 + SAM2)"
 QWEN_INPAINT_MASK_MODE_MANUAL = "Manuell per Pinsel / Masken-Upload"
 QWEN_INPAINT_DEFAULT_MASK_PROMPT = "clothing"
@@ -734,11 +832,39 @@ def compose_qwen_prompt(prompt_text: str, realism_boost: bool) -> str:
 
 def apply_qwen_preset(
     preset: str,
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
-    """Apply Turbo (8-step CFG 1.0) or Max-Quality (35-step CFG 3.5 + CFGNorm) preset."""
+) -> tuple[Any, ...]:
+    """Apply Turbo, turbonu, or Max-Quality preset for Qwen-Image-2.1."""
     choices = scan_non_wan22_loras()
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
     turbo = QWEN_TURBO_LORA if QWEN_TURBO_LORA in choices else "None"
+
+    if preset == "turbonu":
+        unets = scan_qwen_unets()
+        bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
+        status = (
+            "Preset aktiv: turbonu (BF16, 8 Steps, CFG 1.0, Omni 1.0 + 8-Step Turbo 1.0, "
+            "euler/simple, Fotorealismus-Boost an, Originalgröße, 5 Varianten/Bild, Prompt vorbelegt). "
+            "Für Bulk einfach mehrere Bilder im Bulk-Feld hochladen."
+        )
+        return (
+            gr.Dropdown(choices=choices, value=omni),
+            gr.update(value=1.0),
+            gr.Dropdown(choices=choices, value=turbo),
+            gr.update(value=1.0),
+            gr.update(value=8),
+            gr.update(value=1.0),
+            gr.update(value="euler"),
+            gr.update(value="simple"),
+            gr.update(value=1.0),
+            gr.update(value=True),
+            gr.update(value=QWEN_REALISM_NEG_DEFAULT),
+            gr.update(value=0),
+            gr.Dropdown(choices=unets, value=bf16_unet),
+            gr.update(value=QWEN_TURBONU_PROMPT),
+            gr.update(value="default"),
+            gr.update(value=5),
+            status,
+        )
 
     if preset == "turbo":
         status = (
@@ -758,6 +884,10 @@ def apply_qwen_preset(
             gr.update(value=True),
             gr.update(value=QWEN_REALISM_NEG_DEFAULT),
             gr.update(value=0),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
             status,
         )
 
@@ -778,6 +908,10 @@ def apply_qwen_preset(
         gr.update(value=True),
         gr.update(value=QWEN_REALISM_NEG_DEFAULT),
         gr.update(value=0),
+        gr.update(),
+        gr.update(),
+        gr.update(),
+        gr.update(),
         status,
     )
 
@@ -785,56 +919,38 @@ def apply_qwen_preset(
 def apply_qwen_inpaint_preset(
     preset: str,
 ) -> tuple[Any, ...]:
-    """Apply Clothes, Anatomy/Skin, Sheer, or Sheer Pass 2 preset for Qwen Contour Inpaint."""
+    """Apply one of the 6 Qwen Contour Inpaint presets and prefill sliders plus main prompt."""
     choices = scan_non_wan22_loras()
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
-    omni_strength = 0.75 if omni != "None" else 0.0
 
-    if preset == QWEN_INPAINT_PRESET_SHEER:
-        denoise, blur, grow, grain = 0.92, 20, 8, 0.02
+    preset_key = preset if preset in QWEN_INPAINT_PRESETS else QWEN_INPAINT_PRESET_CLOTHES
+    cfg = QWEN_INPAINT_PRESETS[preset_key]
+
+    denoise = float(cfg["denoise"])
+    blur = int(cfg["mask_blur"])
+    grow = int(cfg["mask_grow"])
+    grain = float(cfg["grain"])
+
+    if cfg["use_omni"]:
         lora_val = omni
-        lora_strength = 1.0 if lora_val != "None" else 0.0
-        prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PROMPT_DEFAULT)
-        neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
-        status = (
-            f"Kontur-Inpaint-Preset aktiv: Durchscheinend (Falten, Unterwäsche & Konturen) | "
-            f"Denoise: 0.92 | Mask Blur: 20 px | Mask Grow: 8 px | "
-            f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.02 | "
-            f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Prompt & Negativ-Prompt vorbelegt "
-            f"(für Pass 2 danach 'Durchscheinend Pass 2' nutzen)."
-        )
-    elif preset == QWEN_INPAINT_PRESET_SHEER_PASS2:
-        denoise, blur, grow, grain = 0.82, 20, 8, 0.03
-        lora_val = omni
-        lora_strength = 1.0 if lora_val != "None" else 0.0
-        prompt_update = gr.update(value=QWEN_INPAINT_SHEER_PASS2_PROMPT_DEFAULT)
-        neg_prompt_update = gr.update(value=QWEN_INPAINT_SHEER_NEG_DEFAULT)
-        status = (
-            f"Kontur-Inpaint-Preset aktiv: Durchscheinend Pass 2 (Feinschliff) | "
-            f"Denoise: 0.82 | Mask Blur: 20 px | Mask Grow: 8 px | "
-            f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.03 | "
-            f"35 Steps, CFG 3.5 + CFGNorm 1.0 | Pass-2-Prompt & Negativ-Prompt vorbelegt."
-        )
-    elif preset == QWEN_INPAINT_PRESET_ANATOMY:
-        denoise, blur, grow, grain = 0.85, 22, 10, 0.03
-        lora_val, lora_strength = omni, omni_strength
-        prompt_update = gr.update()
-        neg_prompt_update = gr.update(value=QWEN_REALISM_NEG_DEFAULT)
-        status = (
-            f"Kontur-Inpaint-Preset aktiv: Anatomie / Haut (ohne Ghosting) | "
-            f"Denoise: 0.85 | Mask Blur: 22 px | Mask Grow: 10 px | "
-            f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: 0.03"
-        )
+        lora_strength = float(cfg["omni_strength"]) if lora_val != "None" else 0.0
     else:
-        denoise, blur, grow, grain = 0.45, 18, 6, 0.0
-        lora_val, lora_strength = "None", 0.0
-        prompt_update = gr.update()
-        neg_prompt_update = gr.update(value=QWEN_REALISM_NEG_DEFAULT)
-        status = (
-            "Kontur-Inpaint-Preset aktiv: Kleidung (Falten & Konturen) | "
-            "Denoise: 0.45 | Mask Blur: 18 px | Mask Grow: 6 px | "
-            "LoRA 1: None (0.00) | Haut-Korn: 0.00"
-        )
+        lora_val = "None"
+        lora_strength = 0.0
+
+    mask_prompt_val = str(cfg.get("mask_prompt", QWEN_INPAINT_DEFAULT_MASK_PROMPT))
+    prompt_update = gr.update(
+        value=str(cfg["prompt"]),
+        placeholder=str(cfg.get("placeholder", QWEN_INPAINT_CLOTHES_PLACEHOLDER)),
+    )
+    neg_prompt_update = gr.update(value=QWEN_REALISM_NEG_DEFAULT)
+    mask_prompt_update = gr.update(value=mask_prompt_val)
+    status = (
+        f"Kontur-Inpaint-Preset aktiv: {preset_key} | "
+        f"Denoise: {denoise:.2f} | Mask Blur: {blur} px | Mask Grow: {grow} px | "
+        f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: {grain:.2f} | "
+        f"Masken-Prompt: '{mask_prompt_val}'"
+    )
 
     return (
         gr.update(value=denoise),
@@ -854,6 +970,7 @@ def apply_qwen_inpaint_preset(
         gr.update(value=QWEN_DEFAULT_RESOLUTION),
         prompt_update,
         neg_prompt_update,
+        mask_prompt_update,
         status,
     )
 
@@ -2298,10 +2415,42 @@ def _build_batch_progress_html(
     )
 
 
+def _resolve_qwen_bulk_files(bulk_files: Any) -> list[tuple[str, Path]]:
+    """Normalize Gradio gr.File(file_count='multiple') values into existing (name, Path) pairs."""
+    if not bulk_files:
+        return []
+    raw_items = bulk_files if isinstance(bulk_files, (list, tuple)) else [bulk_files]
+    resolved: list[tuple[str, Path]] = []
+    for item in raw_items:
+        raw_path = getattr(item, "name", None) if not isinstance(item, (str, Path)) else item
+        if not raw_path:
+            continue
+        path = Path(str(raw_path))
+        if path.is_file():
+            resolved.append((path.name, path))
+    return resolved
+
+
+def _write_bulk_zip(
+    entries: list[tuple[str, Image.Image]], zip_path: Path
+) -> str:
+    """Write generated PNG images into a ZIP archive under GRADIO_TEMP_DIR and return its path."""
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = zip_path.with_suffix(".zip.part")
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_STORED) as zf:
+        for filename, img in entries:
+            buf = BytesIO()
+            img.save(buf, format="PNG")
+            zf.writestr(filename, buf.getvalue())
+    tmp_path.replace(zip_path)
+    return str(zip_path)
+
+
 def run_qwen_edit(
     unet_name: str,
     realism_boost: bool,
     primary_image: Image.Image | None,
+    bulk_files: Any,
     ref_image: Image.Image | None,
     prompt_text: str,
     negative_prompt: str,
@@ -2321,16 +2470,25 @@ def run_qwen_edit(
     session_id: str | None,
     progress: gr.Progress = gr.Progress(),
 ) -> Iterator[
-    tuple[Image.Image | None, list[tuple[Image.Image, str]], Image.Image | None, str, str]
+    tuple[
+        Image.Image | None,
+        list[tuple[Image.Image, str]],
+        Image.Image | None,
+        Any,
+        str,
+        str,
+    ]
 ]:
-    """Run 1..N sequential VRAM-safe ComfyUI Qwen-Image-2.1 jobs and stream results to Gallery."""
+    """Run 1..N sequential VRAM-safe ComfyUI Qwen-Image-2.1 jobs (single or bulk) and stream results."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
     cancel_event.clear()
 
     gallery_items: list[tuple[Image.Image, str]] = []
+    zip_entries: list[tuple[str, Image.Image]] = []
     latest_image: Image.Image | None = None
     progress_title = "Qwen-Image-2.1 (Bild-Edit / T2I)"
+    run_tag = uuid.uuid4().hex[:10]
 
     try:
         prompt_clean = (prompt_text or "").strip()
@@ -2339,7 +2497,7 @@ def run_qwen_edit(
 
         final_prompt = compose_qwen_prompt(prompt_clean, bool(realism_boost))
         used_unet = unet_name or QWEN_UNET_BF16
-        total_runs = max(1, min(MAX_GENERATIONS, int(num_generations or 1)))
+        variants_per_image = max(1, min(MAX_GENERATIONS, int(num_generations or 1)))
         raw_seed = int(seed_input) if seed_input is not None else -1
         used_steps = max(1, int(steps))
         used_cfg = max(1.0, float(cfg))
@@ -2367,169 +2525,265 @@ def run_qwen_edit(
             else "CFGNorm=aus"
         )
 
+        resolved_bulk = _resolve_qwen_bulk_files(bulk_files)
+        is_bulk = len(resolved_bulk) > 0
+        input_items: list[tuple[str, Image.Image | Path | None]] = (
+            [(name, path) for name, path in resolved_bulk]
+            if is_bulk
+            else [("input.png", primary_image)]
+        )
+        total_images = len(input_items)
+        total_runs = total_images * variants_per_image
+
         progress(0.02, desc="Bereite Backend & Bilder vor...")
         yield (
             gr.update(),
             gr.update(),
             gr.update(),
+            gr.update(value=None, visible=False),
             render_progress_html(
                 progress_title,
-                detail="Bereite ComfyUI-Backend & Eingabebilder vor...",
+                detail=(
+                    f"Bereite Bulk-Verarbeitung ({total_images} Bilder × {variants_per_image} Varianten) vor..."
+                    if is_bulk
+                    else "Bereite ComfyUI-Backend & Eingabebilder vor..."
+                ),
                 percent=2.0,
                 elapsed_s=time.monotonic() - started,
                 state="running",
             ),
-            "Initialisiere Qwen-Image-2.1...",
+            (
+                f"Initialisiere Qwen-Image-2.1 Bulk ({total_images} Bilder, gesamt {total_runs} Läufe)..."
+                if is_bulk
+                else "Initialisiere Qwen-Image-2.1..."
+            ),
         )
 
         _ensure_backend_vram_ready(f"{MODEL_QWEN}:{used_unet}")
         template = load_qwen_workflow_template()
 
-        run_tag = uuid.uuid4().hex[:10]
-        uploaded_image_name: str | None = None
         uploaded_ref_name: str | None = None
-
-        if primary_image is not None:
-            uploaded_image_name = upload_pil_image_to_comfyui(
-                primary_image.convert("RGB"), f"qwen_input_{run_tag}.png"
-            )
         if ref_image is not None:
             uploaded_ref_name = upload_pil_image_to_comfyui(
                 ref_image.convert("RGB"), f"qwen_ref_{run_tag}.png"
             )
 
-        object_info = fetch_object_info()
         used_seeds: list[int] = []
         completed_durations: list[float] = []
         last_prompt_id = ""
         client_id = str(uuid.uuid4())
-        mode_tag = (
-            "Multi-Ref-Edit"
-            if (uploaded_image_name and uploaded_ref_name)
-            else ("Bild-Edit" if uploaded_image_name else "Text-to-Image")
-        )
+        run_idx = -1
 
-        for run_idx in range(total_runs):
-            job_started = time.monotonic()
-            run_seed = (
-                random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed + run_idx
-            )
-            used_seeds.append(run_seed)
-
-            running_status = (
-                f"Läuft (Qwen-Image-2.1 | {mode_tag} | {used_unet}): Bild {run_idx + 1}/{total_runs} | "
-                f"Seed: {run_seed} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
-                f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label}"
-            )
-            prompt_graph = build_qwen_edit_graph(
-                template=template,
-                uploaded_image_name=uploaded_image_name,
-                uploaded_ref_image_name=uploaded_ref_name,
-                prompt_text=final_prompt,
-                negative_prompt=neg_final,
-                seed=run_seed,
-                loras=lora_list,
-                unet_name=used_unet,
-                steps=used_steps,
-                cfg=used_cfg,
-                sampler_name=used_sampler,
-                scheduler=used_scheduler,
-                cfg_norm_strength=used_cfg_norm,
-                resolution=used_resolution,
-                cache_dtype=cache_dtype,
-            )
-
-            validation_errors = validate_workflow_against_object_info(
-                prompt_graph, object_info
-            )
-            if validation_errors:
-                raise ValueError(
-                    "Qwen-Workflow-Validierung gegen /object_info fehlgeschlagen:\n- "
-                    + "\n- ".join(validation_errors)
+        for img_idx, (img_label, img_source) in enumerate(input_items):
+            uploaded_image_name: str | None = None
+            if isinstance(img_source, Path):
+                with Image.open(img_source) as raw_img:
+                    rgb_img = raw_img.convert("RGB")
+                uploaded_image_name = upload_pil_image_to_comfyui(
+                    rgb_img, f"qwen_bulk_{run_tag}_{img_idx + 1}.png"
+                )
+                rgb_img.close()
+            elif img_source is not None:
+                uploaded_image_name = upload_pil_image_to_comfyui(
+                    img_source.convert("RGB"), f"qwen_input_{run_tag}.png"
                 )
 
-            history_entry: dict[str, Any] | None = None
-            for ev_type, payload in iter_comfyui_job(
-                prompt_graph=prompt_graph,
-                client_id=client_id,
-                node_labels=_QWEN_BASE_NODE_LABELS,
-                step_node_offsets={QWEN_NODE_KSAMPLER: (0, used_steps)},
-                total_steps_hint=used_steps,
-                post_sampling_nodes=(QWEN_NODE_VAE_DECODE, QWEN_NODE_SAVE_IMAGE),
-                decode_buffer_s=2.0,
-            ):
-                if ev_type == "submitted":
-                    last_prompt_id = str(payload)
-                elif ev_type == "progress":
-                    p_html = _build_batch_progress_html(
-                        progress_title,
-                        run_idx,
-                        total_runs,
-                        payload,
-                        started,
-                        completed_durations,
-                        progress,
+            object_info = fetch_object_info()
+
+            mode_tag = (
+                "Bulk-Edit"
+                if is_bulk
+                else (
+                    "Multi-Ref-Edit"
+                    if (uploaded_image_name and uploaded_ref_name)
+                    else ("Bild-Edit" if uploaded_image_name else "Text-to-Image")
+                )
+            )
+
+            for var_idx in range(variants_per_image):
+                run_idx += 1
+                job_started = time.monotonic()
+                run_seed = (
+                    random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed + run_idx
+                )
+                used_seeds.append(run_seed)
+
+                step_scope = (
+                    f"Bulk-Bild {img_idx + 1}/{total_images} ({img_label}) · "
+                    f"Variante {var_idx + 1}/{variants_per_image} | Gesamt {run_idx + 1}/{total_runs}"
+                    if is_bulk
+                    else f"Bild {run_idx + 1}/{total_runs}"
+                )
+                running_status = (
+                    f"Läuft (Qwen-Image-2.1 | {mode_tag} | {used_unet}): {step_scope} | "
+                    f"Seed: {run_seed} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                    f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label}"
+                )
+                prompt_graph = build_qwen_edit_graph(
+                    template=template,
+                    uploaded_image_name=uploaded_image_name,
+                    uploaded_ref_image_name=uploaded_ref_name,
+                    prompt_text=final_prompt,
+                    negative_prompt=neg_final,
+                    seed=run_seed,
+                    loras=lora_list,
+                    unet_name=used_unet,
+                    steps=used_steps,
+                    cfg=used_cfg,
+                    sampler_name=used_sampler,
+                    scheduler=used_scheduler,
+                    cfg_norm_strength=used_cfg_norm,
+                    resolution=used_resolution,
+                    cache_dtype=cache_dtype,
+                )
+
+                validation_errors = validate_workflow_against_object_info(
+                    prompt_graph, object_info
+                )
+                if validation_errors:
+                    raise ValueError(
+                        "Qwen-Workflow-Validierung gegen /object_info fehlgeschlagen:\n- "
+                        + "\n- ".join(validation_errors)
                     )
-                    yield gr.update(), gr.update(), gr.update(), p_html, running_status
-                elif ev_type == "done":
-                    history_entry = payload
 
-            if history_entry is None:
-                raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
+                history_entry: dict[str, Any] | None = None
+                for ev_type, payload in iter_comfyui_job(
+                    prompt_graph=prompt_graph,
+                    client_id=client_id,
+                    node_labels=_QWEN_BASE_NODE_LABELS,
+                    step_node_offsets={QWEN_NODE_KSAMPLER: (0, used_steps)},
+                    total_steps_hint=used_steps,
+                    post_sampling_nodes=(QWEN_NODE_VAE_DECODE, QWEN_NODE_SAVE_IMAGE),
+                    decode_buffer_s=2.0,
+                ):
+                    if ev_type == "submitted":
+                        last_prompt_id = str(payload)
+                    elif ev_type == "progress":
+                        p_html = _build_batch_progress_html(
+                            progress_title,
+                            run_idx,
+                            total_runs,
+                            payload,
+                            started,
+                            completed_durations,
+                            progress,
+                        )
+                        yield (
+                            gr.update(),
+                            gr.update(),
+                            gr.update(),
+                            gr.update(),
+                            p_html,
+                            running_status,
+                        )
+                    elif ev_type == "done":
+                        history_entry = payload
 
-            result_img = fetch_output_image(history_entry, QWEN_NODE_SAVE_IMAGE)
-            if result_img is None:
-                raise RuntimeError(
-                    f"Kein Ergebnisbild von Output-Node '{QWEN_NODE_SAVE_IMAGE}' erhalten."
+                if history_entry is None:
+                    raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
+
+                result_img = fetch_output_image(history_entry, QWEN_NODE_SAVE_IMAGE)
+                if result_img is None:
+                    raise RuntimeError(
+                        f"Kein Ergebnisbild von Output-Node '{QWEN_NODE_SAVE_IMAGE}' erhalten."
+                    )
+
+                completed_durations.append(time.monotonic() - job_started)
+                latest_image = result_img
+                caption = (
+                    f"{Path(img_label).stem} #{var_idx + 1} | Seed {run_seed}"
+                    if is_bulk
+                    else f"Qwen #{run_idx + 1} | Seed {run_seed}"
                 )
+                gallery_items.append((result_img, caption))
+                zip_entries.append(
+                    (
+                        f"{run_idx + 1:03d}_{Path(img_label).stem}_v{var_idx + 1}_seed{run_seed}.png",
+                        result_img,
+                    )
+                )
+                elapsed = time.monotonic() - started
+                seeds_str = ", ".join(str(s) for s in used_seeds)
 
-            completed_durations.append(time.monotonic() - job_started)
-            latest_image = result_img
-            gallery_items.append((result_img, f"Qwen #{run_idx + 1} | Seed {run_seed}"))
-            elapsed = time.monotonic() - started
-            seeds_str = ", ".join(str(s) for s in used_seeds)
+                if cancel_event.is_set() and run_idx + 1 < total_runs:
+                    zip_update: Any = gr.update(value=None, visible=False)
+                    if len(zip_entries) > 1:
+                        zip_file = _write_bulk_zip(
+                            zip_entries, GRADIO_TEMP_DIR / f"qwen_bulk_{run_tag}.zip"
+                        )
+                        zip_update = gr.update(value=zip_file, visible=True)
+                    status_msg = (
+                        f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
+                        f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                        f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | Dauer: {elapsed:.1f}s"
+                    )
+                    p_html = render_progress_html(
+                        progress_title,
+                        detail=f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
+                        percent=((run_idx + 1) / total_runs) * 100.0,
+                        elapsed_s=elapsed,
+                        state="cancelled",
+                    )
+                    yield (
+                        latest_image,
+                        gallery_items,
+                        latest_image,
+                        zip_update,
+                        p_html,
+                        status_msg,
+                    )
+                    return
 
-            if cancel_event.is_set() and run_idx + 1 < total_runs:
+                is_all_done = run_idx + 1 == total_runs
+                zip_update = gr.update()
+                if is_all_done:
+                    if len(zip_entries) > 1:
+                        zip_file = _write_bulk_zip(
+                            zip_entries, GRADIO_TEMP_DIR / f"qwen_bulk_{run_tag}.zip"
+                        )
+                        zip_update = gr.update(value=zip_file, visible=True)
+                    else:
+                        zip_update = gr.update(value=None, visible=False)
+
+                done_prefix = (
+                    f"OK ({run_idx + 1}/{total_runs})"
+                    if is_all_done
+                    else f"Fertig: {run_idx + 1}/{total_runs} (nächstes Bild startet...)"
+                )
                 status_msg = (
-                    f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
-                    f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
-                    f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | Dauer: {elapsed:.1f}s"
+                    f"{done_prefix} | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
+                    + (f"Bulk: {img_label} | " if is_bulk else "")
+                    + f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                    + f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | Auflösung: {used_resolution} | "
+                    + f"Realismus-Boost: {'an' if realism_boost else 'aus'} | LoRAs: {lora_label} | "
+                    + f"Dauer: {elapsed:.1f}s | Letzte Prompt-ID: {last_prompt_id}"
                 )
+                done_pct = 100.0 if is_all_done else ((run_idx + 1) / total_runs) * 100.0
+                if is_all_done:
+                    progress(1.0, desc="Fertig")
                 p_html = render_progress_html(
                     progress_title,
-                    detail=f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
-                    percent=((run_idx + 1) / total_runs) * 100.0,
+                    detail=f"{run_idx + 1}/{total_runs} Bild(er) abgeschlossen",
+                    percent=done_pct,
                     elapsed_s=elapsed,
-                    state="cancelled",
+                    state="done" if is_all_done else "running",
                 )
-                yield latest_image, gallery_items, latest_image, p_html, status_msg
-                return
-
-            done_prefix = (
-                f"OK ({run_idx + 1}/{total_runs})"
-                if run_idx + 1 == total_runs
-                else f"Fertig: {run_idx + 1}/{total_runs} (nächstes Bild startet...)"
-            )
-            status_msg = (
-                f"{done_prefix} | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | Seeds: {seeds_str} | "
-                f"Steps: {used_steps} ({used_sampler}/{used_scheduler}) | CFG: {used_cfg:.1f} ({cfg_norm_label}) | "
-                f"Auflösung: {used_resolution} | Realismus-Boost: {'an' if realism_boost else 'aus'} | "
-                f"LoRAs: {lora_label} | Dauer: {elapsed:.1f}s | Letzte Prompt-ID: {last_prompt_id}"
-            )
-            is_all_done = run_idx + 1 == total_runs
-            done_pct = 100.0 if is_all_done else ((run_idx + 1) / total_runs) * 100.0
-            if is_all_done:
-                progress(1.0, desc="Fertig")
-            p_html = render_progress_html(
-                progress_title,
-                detail=f"{run_idx + 1}/{total_runs} Bild(er) abgeschlossen",
-                percent=done_pct,
-                elapsed_s=elapsed,
-                state="done" if is_all_done else "running",
-            )
-            yield latest_image, gallery_items, latest_image, p_html, status_msg
+                yield (
+                    latest_image,
+                    gallery_items,
+                    latest_image,
+                    zip_update,
+                    p_html,
+                    status_msg,
+                )
 
     except Exception as exc:  # noqa: BLE001
+        zip_update = gr.update(value=None, visible=False)
+        if len(zip_entries) > 1:
+            zip_file = _write_bulk_zip(
+                zip_entries, GRADIO_TEMP_DIR / f"qwen_bulk_{run_tag}.zip"
+            )
+            zip_update = gr.update(value=zip_file, visible=True)
         err_html = render_progress_html(
             progress_title,
             detail="Ausführung fehlgeschlagen",
@@ -2537,7 +2791,14 @@ def run_qwen_edit(
             elapsed_s=time.monotonic() - started,
             state="error",
         )
-        yield latest_image, gallery_items, latest_image, err_html, f"FEHLER (Qwen-Image-2.1):\n{exc}"
+        yield (
+            latest_image,
+            gallery_items,
+            latest_image,
+            zip_update,
+            err_html,
+            f"FEHLER (Qwen-Image-2.1):\n{exc}",
+        )
 
 
 def _resolve_inpaint_source_rgb(
@@ -3309,6 +3570,10 @@ def build_ui() -> gr.Blocks:
                             "Preset: Turbo (8 Steps, CFG 1.0, Omni + 8-Step LoRA)",
                             variant="secondary",
                         )
+                        qwen_preset_turbonu_btn = gr.Button(
+                            "Preset: turbonu (8 Steps, BF16, 5×, Auto-Prompt)",
+                            variant="secondary",
+                        )
                         qwen_preset_quality_btn = gr.Button(
                             "Preset: Max-Qualität (35 Steps, CFG 3.5 + CFGNorm)",
                             variant="secondary",
@@ -3319,6 +3584,16 @@ def build_ui() -> gr.Blocks:
                         image_mode="RGB",
                         sources=("upload", "clipboard"),
                     )
+                    with gr.Accordion(
+                        "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Stapelverarbeitung)",
+                        open=True,
+                    ):
+                        qwen_bulk_images_in = gr.File(
+                            label="Bulk-Eingabebilder (mehrere Bilder auswählen – überschreibt Einzelbild solange befüllt)",
+                            file_count="multiple",
+                            file_types=["image"],
+                            type="filepath",
+                        )
                     with gr.Accordion("Optionales Referenzbild (<image2>)", open=False):
                         qwen_ref_image_in = gr.Image(
                             label="Referenzbild (<image2> – z. B. Outfit/Stil, im Prompt als <image2> ansprechen)",
@@ -3394,7 +3669,7 @@ def build_ui() -> gr.Blocks:
                         )
                     qwen_num_generations_in = gr.Slider(
                         label="Anzahl Generierungen",
-                        info="Erzeugt N Varianten nacheinander (VRAM-sicher) mit hochzählendem/zufälligem Seed.",
+                        info="Erzeugt N Varianten pro Eingabebild nacheinander (im Bulk-Modus: Bilder × Varianten, VRAM-sicher).",
                         minimum=1,
                         maximum=MAX_GENERATIONS,
                         step=1,
@@ -3456,6 +3731,11 @@ def build_ui() -> gr.Blocks:
                             variant="stop",
                             scale=1,
                         )
+                    qwen_bulk_zip_out = gr.File(
+                        label="Bulk-Download (alle generierten Bilder als ZIP)",
+                        interactive=False,
+                        visible=False,
+                    )
 
                 with gr.Column(visible=False) as wan_panel:
                     wan_preset_in = gr.Dropdown(
@@ -3643,24 +3923,13 @@ def build_ui() -> gr.Blocks:
                     )
 
                 with gr.Column(visible=False) as qwen_inpaint_panel:
-                    with gr.Row():
-                        qwen_inpaint_preset_clothes_btn = gr.Button(
-                            "Preset: Kleidung (Falten & Konturen)",
-                            variant="secondary",
-                        )
-                        qwen_inpaint_preset_anatomy_btn = gr.Button(
-                            "Preset: Anatomie / Haut (ohne Ghosting)",
-                            variant="secondary",
-                        )
-                    with gr.Row():
-                        qwen_inpaint_preset_sheer_btn = gr.Button(
-                            "Preset: Durchscheinend (Falten, Unterwäsche & Konturen)",
-                            variant="secondary",
-                        )
-                        qwen_inpaint_preset_sheer_pass2_btn = gr.Button(
-                            "Preset: Durchscheinend Pass 2 (Feinschliff)",
-                            variant="secondary",
-                        )
+                    qwen_inpaint_preset_in = gr.Dropdown(
+                        label="Kontur-Inpaint-Preset",
+                        info="Befüllt Regler (Denoise, Mask Blur/Grow, Omni-LoRA, Haut-Korn) und das Haupt-Prompt-Feld direkt per Auswahl – danach bleibt alles frei editierbar.",
+                        choices=QWEN_INPAINT_PRESET_CHOICES,
+                        value=QWEN_INPAINT_PRESET_CLOTHES,
+                        interactive=True,
+                    )
                     with gr.Row():
                         qwen_inpaint_unet_in = gr.Dropdown(
                             label="Qwen Diffusion-Modell",
@@ -3688,9 +3957,9 @@ def build_ui() -> gr.Blocks:
                         with gr.Row():
                             qwen_inpaint_mask_prompt_in = gr.Textbox(
                                 label="Masken-Prompt (Objekt)",
-                                info="Englische Objektbezeichnung für automatische Segmentierung (z. B. clothing, dress, shirt, jeans, underwear).",
+                                info="Englische Objektbezeichnung für automatische Segmentierung (z. B. shirt, t-shirt, top, clothing, dress, jeans).",
                                 value=QWEN_INPAINT_DEFAULT_MASK_PROMPT,
-                                placeholder="z. B. clothing, shirt, dress, skirt, top, jeans, underwear",
+                                placeholder="z. B. shirt, t-shirt, top, clothing, dress, skirt, jeans, underwear",
                                 scale=3,
                             )
                             qwen_inpaint_mask_index_in = gr.Textbox(
@@ -3746,7 +4015,7 @@ def build_ui() -> gr.Blocks:
                         label="Inpainting-Prompt (Kleidung / Material / Falten)",
                         info="Beschreibe den gewünschten Stoff/Look im maskierten Bereich – Original-Falten und Schatten bleiben über Denoise erhalten.",
                         lines=4,
-                        placeholder="z. B. sheer black lace bralette fabric, realistic textile weave, preserving natural folds and shadows",
+                        placeholder=QWEN_INPAINT_CLOTHES_PLACEHOLDER,
                     )
                     with gr.Row():
                         gr.Markdown("### Qwen-Image-2.1 LoRA (/workspace/ComfyUI/models/loras)")
@@ -4042,10 +4311,19 @@ def build_ui() -> gr.Blocks:
             qwen_realism_in,
             qwen_neg_prompt_in,
             qwen_resolution_in,
+            qwen_unet_in,
+            qwen_prompt_in,
+            qwen_cache_dtype_in,
+            qwen_num_generations_in,
             status_out,
         ]
         qwen_preset_turbo_btn.click(
             fn=lambda: apply_qwen_preset("turbo"),
+            inputs=[],
+            outputs=qwen_preset_outputs,
+        )
+        qwen_preset_turbonu_btn.click(
+            fn=lambda: apply_qwen_preset("turbonu"),
             inputs=[],
             outputs=qwen_preset_outputs,
         )
@@ -4060,6 +4338,7 @@ def build_ui() -> gr.Blocks:
                 qwen_unet_in,
                 qwen_realism_in,
                 qwen_image_in,
+                qwen_bulk_images_in,
                 qwen_ref_image_in,
                 qwen_prompt_in,
                 qwen_neg_prompt_in,
@@ -4082,6 +4361,7 @@ def build_ui() -> gr.Blocks:
                 latest_result_out,
                 result_out,
                 last_qwen_image_state,
+                qwen_bulk_zip_out,
                 progress_html_out,
                 status_out,
             ],
@@ -4110,26 +4390,12 @@ def build_ui() -> gr.Blocks:
             qwen_inpaint_resolution_in,
             qwen_inpaint_prompt_in,
             qwen_inpaint_neg_prompt_in,
+            qwen_inpaint_mask_prompt_in,
             status_out,
         ]
-        qwen_inpaint_preset_clothes_btn.click(
-            fn=lambda: apply_qwen_inpaint_preset(QWEN_INPAINT_PRESET_CLOTHES),
-            inputs=[],
-            outputs=qwen_inpaint_preset_outputs,
-        )
-        qwen_inpaint_preset_anatomy_btn.click(
-            fn=lambda: apply_qwen_inpaint_preset(QWEN_INPAINT_PRESET_ANATOMY),
-            inputs=[],
-            outputs=qwen_inpaint_preset_outputs,
-        )
-        qwen_inpaint_preset_sheer_btn.click(
-            fn=lambda: apply_qwen_inpaint_preset(QWEN_INPAINT_PRESET_SHEER),
-            inputs=[],
-            outputs=qwen_inpaint_preset_outputs,
-        )
-        qwen_inpaint_preset_sheer_pass2_btn.click(
-            fn=lambda: apply_qwen_inpaint_preset(QWEN_INPAINT_PRESET_SHEER_PASS2),
-            inputs=[],
+        qwen_inpaint_preset_in.change(
+            fn=apply_qwen_inpaint_preset,
+            inputs=[qwen_inpaint_preset_in],
             outputs=qwen_inpaint_preset_outputs,
         )
         qwen_inpaint_mask_mode_in.change(
