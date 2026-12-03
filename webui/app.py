@@ -891,27 +891,29 @@ def apply_qwen_preset(
             status,
         )
 
+    unets = scan_qwen_unets()
+    bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
     status = (
-        "Preset aktiv: Max-Qualität (35 Steps, CFG 3.5 + CFGNorm 1.0, Omni LoRA 0.80, "
-        "Sampler res_multistep / beta, Fotorealismus-Boost an, Originalgröße)."
+        "Preset aktiv: Max-Qualität (BF16, 26 Steps, CFG 3.5 + CFGNorm 1.0, Omni LoRA 0.80, "
+        "Sampler res_multistep / simple, Fotorealismus-Boost aus, Auflösung 1280, 2 Varianten/Bild, Prompt vorbelegt)."
     )
     return (
         gr.Dropdown(choices=choices, value=omni),
         gr.update(value=0.80),
         gr.Dropdown(choices=choices, value="None"),
         gr.update(value=1.0),
-        gr.update(value=35),
+        gr.update(value=26),
         gr.update(value=3.5),
         gr.update(value="res_multistep"),
-        gr.update(value="beta"),
+        gr.update(value="simple"),
         gr.update(value=1.0),
-        gr.update(value=True),
+        gr.update(value=False),
         gr.update(value=QWEN_REALISM_NEG_DEFAULT),
-        gr.update(value=0),
-        gr.update(),
-        gr.update(),
-        gr.update(),
-        gr.update(),
+        gr.update(value=1280),
+        gr.Dropdown(choices=unets, value=bf16_unet),
+        gr.update(value=QWEN_TURBONU_PROMPT),
+        gr.update(value="default"),
+        gr.update(value=2),
         status,
     )
 
@@ -3575,7 +3577,7 @@ def build_ui() -> gr.Blocks:
                             variant="secondary",
                         )
                         qwen_preset_quality_btn = gr.Button(
-                            "Preset: Max-Qualität (35 Steps, CFG 3.5 + CFGNorm)",
+                            "Preset: Max-Qualität (26 Steps, CFG 3.5, simple, 1280px, 2×)",
                             variant="secondary",
                         )
                     qwen_image_in = gr.Image(
