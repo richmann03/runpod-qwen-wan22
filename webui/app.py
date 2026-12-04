@@ -77,6 +77,11 @@ QWEN_DEFAULT_DENOISE = 1.0
 QWEN_DEFAULT_RESOLUTION = 0
 QWEN_DEFAULT_SAMPLER = "res_multistep"
 QWEN_DEFAULT_SCHEDULER = "beta"
+QWEN_TURBO_STEPS = 8
+QWEN_TURBO_CFG = 1.0
+QWEN_TURBO_SAMPLER = "euler"
+QWEN_TURBO_SCHEDULER = "simple"
+QWEN_INPAINT_TURBO_RESOLUTION = 1280
 QWEN_SAMPLER_CHOICES = [
     "res_multistep",
     "euler",
@@ -950,6 +955,7 @@ def apply_qwen_preset(
             gr.update(value="default"),
             gr.update(value=5),
             gr.update(value=QWEN_DEFAULT_DENOISE),
+            gr.update(value=True),
             status,
         )
 
@@ -976,6 +982,7 @@ def apply_qwen_preset(
             gr.update(),
             gr.update(),
             gr.update(value=QWEN_DEFAULT_DENOISE),
+            gr.update(value=True),
             status,
         )
 
@@ -1003,15 +1010,47 @@ def apply_qwen_preset(
         gr.update(value="default"),
         gr.update(value=2),
         gr.update(value=QWEN_DEFAULT_DENOISE),
+        gr.update(value=False),
         status,
+    )
+
+
+def _resolve_qwen_turbo_params(
+    turbo_enabled: bool,
+) -> tuple[list[str], str, float, int, float, str, str]:
+    """Resolve Qwen 8-Step Turbo vs. 35-Step Quality parameters without touching prompt, denoise, or LoRA 1."""
+    choices = scan_non_wan22_loras()
+    if turbo_enabled:
+        turbo_lora = QWEN_TURBO_LORA if QWEN_TURBO_LORA in choices else "None"
+        turbo_strength = 1.0 if turbo_lora != "None" else 0.0
+        return (
+            choices,
+            turbo_lora,
+            turbo_strength,
+            QWEN_TURBO_STEPS,
+            QWEN_TURBO_CFG,
+            QWEN_TURBO_SAMPLER,
+            QWEN_TURBO_SCHEDULER,
+        )
+    return (
+        choices,
+        "None",
+        1.0,
+        QWEN_DEFAULT_STEPS,
+        QWEN_DEFAULT_CFG,
+        QWEN_DEFAULT_SAMPLER,
+        QWEN_DEFAULT_SCHEDULER,
     )
 
 
 def apply_qwen_inpaint_preset(
     preset: str,
+    turbo_enabled: bool = False,
 ) -> tuple[Any, ...]:
     """Apply one of the 8 Qwen Contour Inpaint presets and prefill sliders plus main prompt."""
-    choices = scan_non_wan22_loras()
+    choices, lora_2_val, lora_2_strength, used_steps, used_cfg, used_sampler, used_scheduler = (
+        _resolve_qwen_turbo_params(bool(turbo_enabled))
+    )
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
 
     preset_key = preset if preset in QWEN_INPAINT_PRESETS else QWEN_INPAINT_PRESET_CLOTHES
@@ -1029,6 +1068,13 @@ def apply_qwen_inpaint_preset(
         lora_val = "None"
         lora_strength = 0.0
 
+    used_res = QWEN_INPAINT_TURBO_RESOLUTION if turbo_enabled else QWEN_DEFAULT_RESOLUTION
+    mode_label = (
+        f"Turbo: an ({used_steps} Steps, CFG {used_cfg:.1f}, {used_res}px)"
+        if turbo_enabled
+        else f"Qualität: {used_steps} Steps, CFG {used_cfg:.1f}"
+    )
+
     mask_prompt_val = str(cfg.get("mask_prompt", QWEN_INPAINT_DEFAULT_MASK_PROMPT))
     neg_prompt_val = str(cfg.get("negative_prompt", QWEN_REALISM_NEG_DEFAULT))
     prompt_update = gr.update(
@@ -1038,7 +1084,7 @@ def apply_qwen_inpaint_preset(
     neg_prompt_update = gr.update(value=neg_prompt_val)
     mask_prompt_update = gr.update(value=mask_prompt_val)
     status = (
-        f"Kontur-Inpaint-Preset aktiv: {preset_key} | "
+        f"Kontur-Inpaint-Preset aktiv: {preset_key} | {mode_label} | "
         f"Denoise: {denoise:.2f} | Mask Blur: {blur} px | Mask Grow: {grow} px | "
         f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: {grain:.2f} | "
         f"Masken-Prompt: '{mask_prompt_val}'"
@@ -1050,19 +1096,86 @@ def apply_qwen_inpaint_preset(
         gr.update(value=grow),
         gr.Dropdown(choices=choices, value=lora_val),
         gr.update(value=lora_strength),
-        gr.Dropdown(choices=choices, value="None"),
-        gr.update(value=1.0),
+        gr.Dropdown(choices=choices, value=lora_2_val),
+        gr.update(value=lora_2_strength),
         gr.update(value=grain),
-        gr.update(value=QWEN_DEFAULT_STEPS),
-        gr.update(value=QWEN_DEFAULT_CFG),
-        gr.update(value=QWEN_DEFAULT_SAMPLER),
-        gr.update(value=QWEN_DEFAULT_SCHEDULER),
+        gr.update(value=used_steps),
+        gr.update(value=used_cfg),
+        gr.update(value=used_sampler),
+        gr.update(value=used_scheduler),
         gr.update(value=QWEN_DEFAULT_CFG_NORM),
         gr.update(value=True),
-        gr.update(value=QWEN_DEFAULT_RESOLUTION),
+        gr.update(value=used_res),
         prompt_update,
         neg_prompt_update,
         mask_prompt_update,
+        status,
+    )
+
+
+def toggle_qwen_turbo(turbo_enabled: bool) -> tuple[Any, ...]:
+    """Toggle 8-Step Turbo mode in Qwen Edit without changing prompt, denoise, or LoRA 1."""
+    choices, turbo_lora, turbo_strength, steps, cfg, sampler, scheduler = (
+        _resolve_qwen_turbo_params(bool(turbo_enabled))
+    )
+    if turbo_enabled:
+        warn = (
+            ""
+            if turbo_lora != "None"
+            else f" (Hinweis: {QWEN_TURBO_LORA} nicht gefunden!)"
+        )
+        status = (
+            f"Turbo-Modus (8 Steps) aktiviert: {steps} Steps, CFG {cfg:.1f}, "
+            f"{sampler}/{scheduler}, LoRA 2: {turbo_lora} ({turbo_strength:.1f}){warn}. "
+            "Prompt, Denoise & LoRA 1 bleiben unverändert."
+        )
+    else:
+        status = (
+            f"Turbo-Modus deaktiviert (Qualität: {steps} Steps, CFG {cfg:.1f}, "
+            f"{sampler}/{scheduler}, LoRA 2: None). Prompt, Denoise & LoRA 1 bleiben unverändert."
+        )
+    return (
+        gr.Dropdown(choices=choices, value=turbo_lora),
+        gr.update(value=turbo_strength),
+        gr.update(value=steps),
+        gr.update(value=cfg),
+        gr.update(value=sampler),
+        gr.update(value=scheduler),
+        status,
+    )
+
+
+def toggle_qwen_inpaint_turbo(turbo_enabled: bool) -> tuple[Any, ...]:
+    """Toggle 8-Step Turbo mode in Qwen Contour Inpaint without changing prompt, denoise, mask, or LoRA 1."""
+    choices, turbo_lora, turbo_strength, steps, cfg, sampler, scheduler = (
+        _resolve_qwen_turbo_params(bool(turbo_enabled))
+    )
+    used_res = QWEN_INPAINT_TURBO_RESOLUTION if turbo_enabled else QWEN_DEFAULT_RESOLUTION
+    if turbo_enabled:
+        warn = (
+            ""
+            if turbo_lora != "None"
+            else f" (Hinweis: {QWEN_TURBO_LORA} nicht gefunden!)"
+        )
+        status = (
+            f"Kontur-Inpaint Turbo-Modus (8 Steps) aktiviert: {steps} Steps, CFG {cfg:.1f}, "
+            f"{sampler}/{scheduler}, Arbeits-Auflösung {used_res}, LoRA 2: {turbo_lora} ({turbo_strength:.1f}){warn}. "
+            "Preset-Prompt, Denoise, Maske & LoRA 1 bleiben unverändert."
+        )
+    else:
+        status = (
+            f"Kontur-Inpaint Turbo-Modus deaktiviert (Qualität: {steps} Steps, CFG {cfg:.1f}, "
+            f"{sampler}/{scheduler}, Arbeits-Auflösung {used_res}, LoRA 2: None). "
+            "Preset-Prompt, Denoise, Maske & LoRA 1 bleiben unverändert."
+        )
+    return (
+        gr.Dropdown(choices=choices, value=turbo_lora),
+        gr.update(value=turbo_strength),
+        gr.update(value=steps),
+        gr.update(value=cfg),
+        gr.update(value=sampler),
+        gr.update(value=scheduler),
+        gr.update(value=used_res),
         status,
     )
 
@@ -3929,6 +4042,12 @@ def build_ui() -> gr.Blocks:
                             value=True,
                             scale=2,
                         )
+                        qwen_turbo_in = gr.Checkbox(
+                            label="Turbo-Modus (8 Steps)",
+                            info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0 & euler/simple, ohne Prompt oder Denoise zu ändern.",
+                            value=False,
+                            scale=2,
+                        )
                     with gr.Row():
                         qwen_preset_turbo_btn = gr.Button(
                             "Preset: Turbo (8 Steps, CFG 1.0, Omni + 8-Step LoRA)",
@@ -4302,13 +4421,21 @@ def build_ui() -> gr.Blocks:
                         )
 
                 with gr.Column(visible=False) as qwen_inpaint_panel:
-                    qwen_inpaint_preset_in = gr.Dropdown(
-                        label="Kontur-Inpaint-Preset",
-                        info="Befüllt Regler (Denoise, Mask Blur/Grow, Omni-LoRA, Haut-Korn) und das Haupt-Prompt-Feld direkt per Auswahl – danach bleibt alles frei editierbar.",
-                        choices=QWEN_INPAINT_PRESET_CHOICES,
-                        value=QWEN_INPAINT_PRESET_CLOTHES,
-                        interactive=True,
-                    )
+                    with gr.Row():
+                        qwen_inpaint_preset_in = gr.Dropdown(
+                            label="Kontur-Inpaint-Preset",
+                            info="Befüllt Regler (Denoise, Mask Blur/Grow, Omni-LoRA, Haut-Korn) und das Haupt-Prompt-Feld direkt per Auswahl – danach bleibt alles frei editierbar.",
+                            choices=QWEN_INPAINT_PRESET_CHOICES,
+                            value=QWEN_INPAINT_PRESET_CLOTHES,
+                            interactive=True,
+                            scale=3,
+                        )
+                        qwen_inpaint_turbo_in = gr.Checkbox(
+                            label="Turbo-Modus (8 Steps, ~6–8× schneller)",
+                            info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0, euler/simple & Arbeitsauflösung 1280 für jedes Preset (Prompt, Denoise & LoRA 1 bleiben erhalten).",
+                            value=False,
+                            scale=2,
+                        )
                     with gr.Row():
                         qwen_inpaint_unet_in = gr.Dropdown(
                             label="Qwen Diffusion-Modell",
@@ -4701,8 +4828,23 @@ def build_ui() -> gr.Blocks:
             qwen_cache_dtype_in,
             qwen_num_generations_in,
             qwen_denoise_in,
+            qwen_turbo_in,
             status_out,
         ]
+        qwen_turbo_in.input(
+            fn=toggle_qwen_turbo,
+            inputs=[qwen_turbo_in],
+            outputs=[
+                qwen_lora_2_in,
+                qwen_strength_2_in,
+                qwen_steps_in,
+                qwen_cfg_in,
+                qwen_sampler_in,
+                qwen_scheduler_in,
+                status_out,
+            ],
+            queue=False,
+        )
         qwen_preset_turbo_btn.click(
             fn=lambda: apply_qwen_preset("turbo"),
             inputs=[],
@@ -4782,8 +4924,23 @@ def build_ui() -> gr.Blocks:
         ]
         qwen_inpaint_preset_in.change(
             fn=apply_qwen_inpaint_preset,
-            inputs=[qwen_inpaint_preset_in],
+            inputs=[qwen_inpaint_preset_in, qwen_inpaint_turbo_in],
             outputs=qwen_inpaint_preset_outputs,
+        )
+        qwen_inpaint_turbo_in.change(
+            fn=toggle_qwen_inpaint_turbo,
+            inputs=[qwen_inpaint_turbo_in],
+            outputs=[
+                qwen_inpaint_lora_2_in,
+                qwen_inpaint_strength_2_in,
+                qwen_inpaint_steps_in,
+                qwen_inpaint_cfg_in,
+                qwen_inpaint_sampler_in,
+                qwen_inpaint_scheduler_in,
+                qwen_inpaint_resolution_in,
+                status_out,
+            ],
+            queue=False,
         )
         qwen_inpaint_mask_mode_in.change(
             fn=on_qwen_inpaint_mask_mode_change,
