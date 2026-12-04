@@ -38,7 +38,7 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | `.github/workflows/build-image.yml` | — | Baut automatisch `ghcr.io/richmann03/runpod-qwen-wan22:v1` (`linux/amd64`) bei Push auf `main` |
 | `docker/entrypoint.sh` & `docker/boot.sh` | `/opt/app/entrypoint.sh`, `/opt/app/boot.sh` | Startet SSH/Jupyter (`/start.sh`), legt `/workspace/ComfyUI/models/{...,LLM,sam2}` an, verlinkt `/opt/ComfyUI/{models,output,input}` → `/workspace/`, startet Auto-Download, ComfyUI (`8188`) & Gradio (`7860`) |
 | `docker/download_models.py` | `/opt/app/download_models.py` | Atomarer Download der HF-Modelle & 5 Civitai-LoRAs (abschaltbar per `DOWNLOAD_QWEN=0` / `DOWNLOAD_WAN22=0` / `DOWNLOAD_CIVITAI_LORAS=0`) |
-| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): Modell-Umschalter, VRAM-`/free`, `Denoising Strength`-Regler (Edit/Img2Img), Preset `turbonu` & Bulk-Stapelverarbeitung (inkl. ZIP-Download), Florence-2/SAM2-Auto-Maske & Pinsel-Editor, 8 Kontur-Inpaint-Presets, Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
+| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): Modell-Umschalter, globaler & modellspezifischer Sofort-Abbruch (`POST /interrupt` + `POST /queue {"clear": true}`), VRAM-`/free`, `Denoising Strength`-Regler (Edit/Img2Img), Preset `turbonu` & Bulk-Stapelverarbeitung (inkl. ZIP-Download), Florence-2/SAM2-Auto-Maske & Pinsel-Editor, 8 Kontur-Inpaint-Presets, Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
 | `workflows/qwen_21_edit_api.json` | `/opt/app/workflows/qwen_21_edit_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 |
 | `workflows/qwen_21_contour_inpaint_api.json` | `/opt/app/workflows/qwen_21_contour_inpaint_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 Kontur- & Falten-Inpaint |
 | `workflows/wan22_i2v_api.json` | `/opt/app/workflows/wan22_i2v_api.json` | ComfyUI-API-Workflow für Wan 2.2 I2V 14B |
@@ -123,7 +123,7 @@ Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/Comf
   - **`Denoise 0.80–0.88`:** Stärkere Sichtbarkeit von Haut/Unterkleidung bei weiterhin verankerten Original-Konturen.
   - **Masken-Prompt eingrenzen:** Bei Bedarf auf einzelne Kleidungsstücke wie `shirt, top`, `dress` oder `jeans, pants` setzen und vorab per **`Nur Maske testen (Vorschau)`** prüfen.
 
-- **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi.
+- **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi. Alle **Sofort abbrechen**-Buttons (Qwen Edit, Kontur-Inpaint, Wan 2.2 I2V) sowie der globale Button **`Sofort stoppen (ComfyUI)`** in der Kopfleiste unterbrechen laufende ComfyUI-Generierungen direkt im aktuellen Step via `POST /interrupt` + `POST /queue {"clear": true}` (bereits fertige Bilder einer Serie bleiben erhalten).
 
 ### Praxis-Tipps: Geschwindigkeit & Körperproportionen
 - **Schneller generieren:**

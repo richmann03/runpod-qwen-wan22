@@ -475,6 +475,10 @@ _BACKEND_LOCK = threading.Lock()
 _LAST_ACTIVE_BACKEND: str | None = None
 
 
+class JobInterruptedError(RuntimeError):
+    """Raised when ComfyUI terminates a prompt via /interrupt."""
+
+
 def _get_cancel_event(session_id: str | None) -> threading.Event:
     """Return or create the cancellation event for a Gradio browser session."""
     key = session_id or "default"
@@ -486,11 +490,38 @@ def _get_cancel_event(session_id: str | None) -> threading.Event:
         return event
 
 
-def request_cancel(session_id: str | None) -> str:
-    """Signal a running generation series to stop cleanly after the current job."""
-    event = _get_cancel_event(session_id)
-    event.set()
-    return "Abbruch angefordert – laufende Serie stoppt sauber nach dem aktuellen Job..."
+def interrupt_comfyui(comfyui_url: str = COMFYUI_URL) -> tuple[bool, str]:
+    """Clear pending ComfyUI queue items and interrupt the active execution immediately."""
+    try:
+        q_resp = requests.post(
+            f"{comfyui_url}/queue",
+            json={"clear": True},
+            timeout=5,
+        )
+        q_resp.raise_for_status()
+        i_resp = requests.post(
+            f"{comfyui_url}/interrupt",
+            json={},
+            timeout=5,
+        )
+        i_resp.raise_for_status()
+        return True, "ComfyUI /interrupt + Queue-Clear erfolgreich gesendet."
+    except requests.RequestException as exc:
+        return False, str(exc)
+
+
+def request_cancel(
+    session_id: str | None, comfyui_url: str = COMFYUI_URL
+) -> str:
+    """Immediately interrupt the active ComfyUI job and stop any running batch series."""
+    _get_cancel_event(session_id)
+    with _CANCEL_LOCK:
+        for ev in _CANCEL_EVENTS.values():
+            ev.set()
+    ok, msg = interrupt_comfyui(comfyui_url)
+    if ok:
+        return "Sofort-Abbruch an ComfyUI gesendet (/interrupt + Queue geleert) – laufender Step wird umgehend unterbrochen..."
+    return f"Abbruch-Signal lokal gesetzt, aber ComfyUI /interrupt fehlgeschlagen ({msg})."
 
 
 def free_comfyui_vram(comfyui_url: str = COMFYUI_URL) -> tuple[bool, str]:
@@ -1960,10 +1991,19 @@ def submit_prompt(
     return str(prompt_id)
 
 
+def _is_interrupted_status(status: dict[str, Any]) -> bool:
+    """Return True if a ComfyUI history status block represents an /interrupt cancellation."""
+    messages = status.get("messages") or []
+    for item in messages:
+        if isinstance(item, (list, tuple)) and item and item[0] == "execution_interrupted":
+            return True
+    return "execution_interrupted" in str(status).lower()
+
+
 def _check_prompt_history(
     prompt_id: str, comfyui_url: str = COMFYUI_URL
 ) -> dict[str, Any] | None:
-    """Query ComfyUI /history/{prompt_id} once; return entry when finished or raise on error."""
+    """Query ComfyUI /history/{prompt_id} once; return entry when finished or raise on error/interrupt."""
     resp = requests.get(f"{comfyui_url}/history/{prompt_id}", timeout=15)
     resp.raise_for_status()
     history = resp.json()
@@ -1971,6 +2011,8 @@ def _check_prompt_history(
         return None
     entry = history[prompt_id]
     status = entry.get("status", {})
+    if _is_interrupted_status(status):
+        raise JobInterruptedError(f"ComfyUI-Job {prompt_id} wurde unterbrochen.")
     if status.get("status_str") == "error":
         raise RuntimeError(
             "ComfyUI-Ausführungsfehler:\n"
@@ -1979,6 +2021,23 @@ def _check_prompt_history(
     if status.get("completed") or entry.get("outputs"):
         return entry
     return None
+
+
+def _is_prompt_in_comfyui_queue(
+    prompt_id: str, comfyui_url: str = COMFYUI_URL
+) -> bool | None:
+    """Return True if prompt_id is still in ComfyUI running/pending queue, False if gone, None on error."""
+    try:
+        resp = requests.get(f"{comfyui_url}/queue", timeout=5)
+        resp.raise_for_status()
+        data = resp.json()
+    except (requests.RequestException, ValueError):
+        return None
+    for key in ("queue_running", "queue_pending"):
+        for item in data.get(key) or []:
+            if isinstance(item, (list, tuple)) and len(item) >= 2 and str(item[1]) == str(prompt_id):
+                return True
+    return False
 
 
 def wait_for_result(
@@ -2251,8 +2310,9 @@ def iter_comfyui_job(
     decode_buffer_s: float = 2.0,
     comfyui_url: str = COMFYUI_URL,
     timeout_s: float = GENERATION_TIMEOUT_S,
+    cancel_event: threading.Event | None = None,
 ) -> Iterator[tuple[str, Any]]:
-    """Submit a ComfyUI job and stream ('submitted', id), ('progress', info), ('done', history)."""
+    """Submit a ComfyUI job and stream ('submitted', id), ('progress', info), ('done', history), or ('cancelled', info)."""
     ws: _SimpleComfyWS | None = None
     try:
         ws = _SimpleComfyWS(comfyui_url, client_id, connect_timeout_s=3.0)
@@ -2267,6 +2327,8 @@ def iter_comfyui_job(
         deadline = job_started + timeout_s
         last_history_check = 0.0
         last_progress_emit = 0.0
+        cancel_detected_at: float | None = None
+        last_queue_check = 0.0
 
         current_node: str | None = None
         current_phase = "Vorbereitung & Modell-Laden"
@@ -2316,6 +2378,10 @@ def iter_comfyui_job(
             if ws is not None and not ws.closed:
                 burst_end = time.monotonic() + 0.75
                 while time.monotonic() < burst_end:
+                    if cancel_event is not None and cancel_event.is_set() and cancel_detected_at is None:
+                        cancel_detected_at = time.monotonic()
+                        current_phase = "Sofort-Abbruch läuft (stoppe aktuellen Step in ComfyUI)..."
+                        yield ("progress", _make_progress_payload())
                     try:
                         msg = ws.recv_json(timeout_s=0.2)
                     except (OSError, TimeoutError, struct.error, ValueError):
@@ -2369,6 +2435,9 @@ def iter_comfyui_job(
                         if sampling_started_at is None:
                             sampling_started_at = time.monotonic()
                         got_ws_update = True
+                    elif msg_type == "execution_interrupted":
+                        yield ("cancelled", _make_progress_payload())
+                        return
                     elif msg_type == "execution_error":
                         node_id = data.get("node_id", "?")
                         node_type = data.get("node_type", "?")
@@ -2380,9 +2449,26 @@ def iter_comfyui_job(
                 time.sleep(0.8)
 
             now = time.monotonic()
+            if cancel_event is not None and cancel_event.is_set():
+                if cancel_detected_at is None:
+                    cancel_detected_at = now
+                    current_phase = "Sofort-Abbruch läuft (stoppe aktuellen Step in ComfyUI)..."
+                    last_progress_emit = now
+                    yield ("progress", _make_progress_payload())
+                if now - cancel_detected_at >= 1.0 and now - last_queue_check >= 1.0:
+                    last_queue_check = now
+                    in_queue = _is_prompt_in_comfyui_queue(prompt_id, comfyui_url)
+                    if in_queue is False or (now - cancel_detected_at >= 6.0):
+                        yield ("cancelled", _make_progress_payload())
+                        return
+
             if force_history_check or (now - last_history_check >= 1.2):
                 last_history_check = now
-                entry = _check_prompt_history(prompt_id, comfyui_url)
+                try:
+                    entry = _check_prompt_history(prompt_id, comfyui_url)
+                except JobInterruptedError:
+                    yield ("cancelled", _make_progress_payload())
+                    return
                 if entry is not None:
                     yield ("done", entry)
                     return
@@ -2750,6 +2836,45 @@ def run_qwen_edit(
 
             for var_idx in range(variants_per_image):
                 run_idx += 1
+
+                def _emit_qwen_cancelled(done_count: int, detail_txt: str, status_prefix: str) -> tuple[Any, ...]:
+                    zip_upd: Any = gr.update(value=None, visible=False)
+                    if len(zip_entries) > 1:
+                        zip_file = _write_bulk_zip(
+                            zip_entries, GRADIO_TEMP_DIR / f"qwen_bulk_{run_tag}.zip"
+                        )
+                        zip_upd = gr.update(value=zip_file, visible=True)
+                    el = time.monotonic() - started
+                    s_str = ", ".join(str(s) for s in used_seeds) or "-"
+                    s_msg = (
+                        f"{status_prefix} | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
+                        f"Denoise: {denoise_label} | Seeds: {s_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                        f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | Dauer: {el:.1f}s"
+                    )
+                    html_bar = render_progress_html(
+                        progress_title,
+                        detail=detail_txt,
+                        percent=(done_count / max(1, total_runs)) * 100.0,
+                        elapsed_s=el,
+                        state="cancelled",
+                    )
+                    return (
+                        latest_image,
+                        gallery_items,
+                        latest_image,
+                        zip_upd,
+                        html_bar,
+                        s_msg,
+                    )
+
+                if cancel_event.is_set():
+                    yield _emit_qwen_cancelled(
+                        len(gallery_items),
+                        f"Sofort abgebrochen ({len(gallery_items)}/{total_runs} fertig)",
+                        f"SOFORT ABGEBROCHEN ({len(gallery_items)}/{total_runs} Bildern fertig)",
+                    )
+                    return
+
                 job_started = time.monotonic()
                 run_seed = (
                     random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed + run_idx
@@ -2800,6 +2925,7 @@ def run_qwen_edit(
                     )
 
                 history_entry: dict[str, Any] | None = None
+                job_cancelled = False
                 for ev_type, payload in iter_comfyui_job(
                     prompt_graph=prompt_graph,
                     client_id=client_id,
@@ -2808,6 +2934,7 @@ def run_qwen_edit(
                     total_steps_hint=used_steps,
                     post_sampling_nodes=(QWEN_NODE_VAE_DECODE, QWEN_NODE_SAVE_IMAGE),
                     decode_buffer_s=2.0,
+                    cancel_event=cancel_event,
                 ):
                     if ev_type == "submitted":
                         last_prompt_id = str(payload)
@@ -2829,8 +2956,19 @@ def run_qwen_edit(
                             p_html,
                             running_status,
                         )
+                    elif ev_type == "cancelled":
+                        job_cancelled = True
+                        break
                     elif ev_type == "done":
                         history_entry = payload
+
+                if job_cancelled:
+                    yield _emit_qwen_cancelled(
+                        len(gallery_items),
+                        f"Sofort unterbrochen ({len(gallery_items)}/{total_runs} fertig)",
+                        f"SOFORT ABGEBROCHEN ({len(gallery_items)}/{total_runs} Bildern fertig, laufender Lauf unterbrochen)",
+                    )
+                    return
 
                 if history_entry is None:
                     raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
@@ -2859,31 +2997,10 @@ def run_qwen_edit(
                 seeds_str = ", ".join(str(s) for s in used_seeds)
 
                 if cancel_event.is_set() and run_idx + 1 < total_runs:
-                    zip_update: Any = gr.update(value=None, visible=False)
-                    if len(zip_entries) > 1:
-                        zip_file = _write_bulk_zip(
-                            zip_entries, GRADIO_TEMP_DIR / f"qwen_bulk_{run_tag}.zip"
-                        )
-                        zip_update = gr.update(value=zip_file, visible=True)
-                    status_msg = (
-                        f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
-                        f"Denoise: {denoise_label} | Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
-                        f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | Dauer: {elapsed:.1f}s"
-                    )
-                    p_html = render_progress_html(
-                        progress_title,
-                        detail=f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
-                        percent=((run_idx + 1) / total_runs) * 100.0,
-                        elapsed_s=elapsed,
-                        state="cancelled",
-                    )
-                    yield (
-                        latest_image,
-                        gallery_items,
-                        latest_image,
-                        zip_update,
-                        p_html,
-                        status_msg,
+                    yield _emit_qwen_cancelled(
+                        run_idx + 1,
+                        f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
+                        f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern",
                     )
                     return
 
@@ -2970,10 +3087,13 @@ def run_qwen_auto_mask_preview(
     mask_index: str,
     mask_blur: int | float,
     mask_grow: int | float,
+    session_id: str | None = None,
     progress: gr.Progress = gr.Progress(),
 ) -> Iterator[tuple[Image.Image | None, str, str]]:
     """Generate and stream progress for the Florence-2 + SAM2 + Grow/Blur mask preview."""
     started = time.monotonic()
+    cancel_event = _get_cancel_event(session_id)
+    cancel_event.clear()
     progress_title = "Auto-Maske (Florence-2 + SAM2)"
     try:
         orig_rgb = _resolve_inpaint_source_rgb(auto_image, editor_value)
@@ -3022,6 +3142,7 @@ def run_qwen_auto_mask_preview(
 
         client_id = str(uuid.uuid4())
         history_entry: dict[str, Any] | None = None
+        job_cancelled = False
         for ev_type, payload in iter_comfyui_job(
             prompt_graph=prompt_graph,
             client_id=client_id,
@@ -3031,6 +3152,7 @@ def run_qwen_auto_mask_preview(
             post_sampling_nodes=(QWEN_INPAINT_NODE_MASK_PREVIEW,),
             decode_buffer_s=1.0,
             timeout_s=180,
+            cancel_event=cancel_event,
         ):
             if ev_type == "progress":
                 phase = str(payload.get("phase", "Segmentiere..."))
@@ -3048,8 +3170,26 @@ def run_qwen_auto_mask_preview(
                     ),
                     f"Auto-Maske läuft: {phase}...",
                 )
+            elif ev_type == "cancelled":
+                job_cancelled = True
+                break
             elif ev_type == "done":
                 history_entry = payload
+
+        if job_cancelled:
+            el = time.monotonic() - started
+            yield (
+                gr.update(),
+                render_progress_html(
+                    progress_title,
+                    detail="Auto-Maske sofort abgebrochen",
+                    percent=0.0,
+                    elapsed_s=el,
+                    state="cancelled",
+                ),
+                f"Auto-Maske sofort abgebrochen ({el:.1f}s).",
+            )
+            return
 
         if history_entry is None:
             raise RuntimeError("ComfyUI lieferte keine Masken-Vorschau zurück.")
@@ -3243,6 +3383,38 @@ def run_qwen_contour_inpaint(
         client_id = str(uuid.uuid4())
 
         for run_idx in range(total_runs):
+            def _emit_inpaint_cancelled(done_count: int, detail_txt: str, status_prefix: str) -> tuple[Any, ...]:
+                el = time.monotonic() - started
+                s_str = ", ".join(str(s) for s in used_seeds) or "-"
+                s_msg = (
+                    f"{status_prefix} | Qwen Kontur-Inpaint ({used_unet} | {mask_desc}) | "
+                    f"Denoise: {used_denoise:.2f} | Grow: {used_grow}px | Blur: {used_blur}px | Grain: {grain_label} | "
+                    f"Seeds: {s_str} | Dauer: {el:.1f}s"
+                )
+                html_bar = render_progress_html(
+                    progress_title,
+                    detail=detail_txt,
+                    percent=(done_count / max(1, total_runs)) * 100.0,
+                    elapsed_s=el,
+                    state="cancelled",
+                )
+                return (
+                    latest_image,
+                    gallery_items,
+                    latest_image,
+                    latest_mask_preview,
+                    html_bar,
+                    s_msg,
+                )
+
+            if cancel_event.is_set():
+                yield _emit_inpaint_cancelled(
+                    len(gallery_items),
+                    f"Sofort abgebrochen ({len(gallery_items)}/{total_runs} fertig)",
+                    f"SOFORT ABGEBROCHEN ({len(gallery_items)}/{total_runs} Bildern fertig)",
+                )
+                return
+
             job_started = time.monotonic()
             run_seed = (
                 random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed + run_idx
@@ -3294,6 +3466,7 @@ def run_qwen_contour_inpaint(
                 )
 
             history_entry: dict[str, Any] | None = None
+            job_cancelled = False
             for ev_type, payload in iter_comfyui_job(
                 prompt_graph=prompt_graph,
                 client_id=client_id,
@@ -3308,6 +3481,7 @@ def run_qwen_contour_inpaint(
                     QWEN_NODE_SAVE_IMAGE,
                 ),
                 decode_buffer_s=2.5,
+                cancel_event=cancel_event,
             ):
                 if ev_type == "submitted":
                     last_prompt_id = str(payload)
@@ -3329,8 +3503,19 @@ def run_qwen_contour_inpaint(
                         p_html,
                         running_status,
                     )
+                elif ev_type == "cancelled":
+                    job_cancelled = True
+                    break
                 elif ev_type == "done":
                     history_entry = payload
+
+            if job_cancelled:
+                yield _emit_inpaint_cancelled(
+                    len(gallery_items),
+                    f"Sofort unterbrochen ({len(gallery_items)}/{total_runs} fertig)",
+                    f"SOFORT ABGEBROCHEN ({len(gallery_items)}/{total_runs} Bildern fertig, laufender Lauf unterbrochen)",
+                )
+                return
 
             if history_entry is None:
                 raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
@@ -3355,25 +3540,10 @@ def run_qwen_contour_inpaint(
             seeds_str = ", ".join(str(s) for s in used_seeds)
 
             if cancel_event.is_set() and run_idx + 1 < total_runs:
-                status_msg = (
-                    f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern | Qwen Kontur-Inpaint ({used_unet} | {mask_desc}) | "
-                    f"Denoise: {used_denoise:.2f} | Grow: {used_grow}px | Blur: {used_blur}px | Grain: {grain_label} | "
-                    f"Seeds: {seeds_str} | Dauer: {elapsed:.1f}s"
-                )
-                p_html = render_progress_html(
-                    progress_title,
-                    detail=f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
-                    percent=((run_idx + 1) / total_runs) * 100.0,
-                    elapsed_s=elapsed,
-                    state="cancelled",
-                )
-                yield (
-                    latest_image,
-                    gallery_items,
-                    latest_image,
-                    latest_mask_preview,
-                    p_html,
-                    status_msg,
+                yield _emit_inpaint_cancelled(
+                    run_idx + 1,
+                    f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
+                    f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern",
                 )
                 return
 
@@ -3577,6 +3747,22 @@ def run_wan_i2v(
         client_id = str(uuid.uuid4())
         prompt_id = ""
         history_entry: dict[str, Any] | None = None
+        job_cancelled = False
+
+        if cancel_event.is_set():
+            el = time.monotonic() - started
+            yield (
+                None,
+                render_progress_html(
+                    progress_title,
+                    detail="Videogenerierung sofort abgebrochen",
+                    percent=0.0,
+                    elapsed_s=el,
+                    state="cancelled",
+                ),
+                f"SOFORT ABGEBROCHEN (Wan 2.2 I2V) nach {el:.1f}s.",
+            )
+            return
 
         for ev_type, payload in iter_comfyui_job(
             prompt_graph=prompt_graph,
@@ -3593,6 +3779,7 @@ def run_wan_i2v(
                 WAN_NODE_SAVE_VIDEO,
             ),
             decode_buffer_s=6.0,
+            cancel_event=cancel_event,
         ):
             if ev_type == "submitted":
                 prompt_id = str(payload)
@@ -3607,8 +3794,26 @@ def run_wan_i2v(
                     progress,
                 )
                 yield gr.update(), p_html, running_status
+            elif ev_type == "cancelled":
+                job_cancelled = True
+                break
             elif ev_type == "done":
                 history_entry = payload
+
+        if job_cancelled:
+            el = time.monotonic() - started
+            yield (
+                None,
+                render_progress_html(
+                    progress_title,
+                    detail="Videogenerierung sofort abgebrochen",
+                    percent=0.0,
+                    elapsed_s=el,
+                    state="cancelled",
+                ),
+                f"SOFORT ABGEBROCHEN (Wan 2.2 I2V) nach {el:.1f}s.",
+            )
+            return
 
         if history_entry is None:
             raise RuntimeError("ComfyUI lieferte kein Video-Ergebnis zurück.")
@@ -3694,7 +3899,12 @@ def build_ui() -> gr.Blocks:
                 label="Aktives Modell",
                 info="Wechselt zwischen Qwen Bild-Edit/T2I, Qwen Kontur- & Falten-Inpaint und Wan 2.2 Video. Leert VRAM (/free) nur beim Wechsel zwischen Qwen und Wan.",
                 interactive=True,
-                scale=4,
+                scale=3,
+            )
+            interrupt_all_btn = gr.Button(
+                "Sofort stoppen (ComfyUI)",
+                variant="stop",
+                scale=1,
             )
             free_vram_btn = gr.Button(
                 "VRAM / RAM jetzt leeren (/free)",
@@ -3889,7 +4099,7 @@ def build_ui() -> gr.Blocks:
                             scale=3,
                         )
                         qwen_cancel_btn = gr.Button(
-                            "Abbrechen",
+                            "Sofort abbrechen",
                             variant="stop",
                             scale=1,
                         )
@@ -4079,10 +4289,17 @@ def build_ui() -> gr.Blocks:
                             step=0.5,
                             value=WAN_DEFAULT_SHIFT,
                         )
-                    wan_run_btn = gr.Button(
-                        "Video generieren (Wan 2.2 I2V 14B)",
-                        variant="primary",
-                    )
+                    with gr.Row():
+                        wan_run_btn = gr.Button(
+                            "Video generieren (Wan 2.2 I2V 14B)",
+                            variant="primary",
+                            scale=3,
+                        )
+                        wan_cancel_btn = gr.Button(
+                            "Sofort abbrechen",
+                            variant="stop",
+                            scale=1,
+                        )
 
                 with gr.Column(visible=False) as qwen_inpaint_panel:
                     qwen_inpaint_preset_in = gr.Dropdown(
@@ -4321,7 +4538,7 @@ def build_ui() -> gr.Blocks:
                             scale=3,
                         )
                         qwen_inpaint_cancel_btn = gr.Button(
-                            "Abbrechen",
+                            "Sofort abbrechen",
                             variant="stop",
                             scale=1,
                         )
@@ -4390,6 +4607,12 @@ def build_ui() -> gr.Blocks:
                 active_model_state,
                 status_out,
             ],
+        )
+        interrupt_all_btn.click(
+            fn=request_cancel,
+            inputs=[session_id_state],
+            outputs=[status_out],
+            queue=False,
         )
         free_vram_btn.click(
             fn=on_manual_free_vram,
@@ -4577,6 +4800,7 @@ def build_ui() -> gr.Blocks:
                 qwen_inpaint_mask_index_in,
                 qwen_inpaint_mask_blur_in,
                 qwen_inpaint_mask_grow_in,
+                session_id_state,
             ],
             outputs=[qwen_inpaint_mask_preview_out, progress_html_out, status_out],
         )
@@ -4661,6 +4885,12 @@ def build_ui() -> gr.Blocks:
                 session_id_state,
             ],
             outputs=[video_out, progress_html_out, status_out],
+        )
+        wan_cancel_btn.click(
+            fn=request_cancel,
+            inputs=[session_id_state],
+            outputs=[status_out],
+            queue=False,
         )
 
     return demo
