@@ -936,7 +936,7 @@ def compose_qwen_prompt(prompt_text: str, realism_boost: bool) -> str:
 def apply_qwen_preset(
     preset: str,
 ) -> tuple[Any, ...]:
-    """Apply Turbo, turbonu, nacktscanner, or Max-Quality preset for Qwen-Image-2.1."""
+    """Apply Turbo, turbonu, nacktscanner, nacktscanner quality, or Max-Quality preset for Qwen-Image-2.1."""
     choices = scan_non_wan22_loras()
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
     turbo = QWEN_TURBO_LORA if QWEN_TURBO_LORA in choices else "None"
@@ -998,6 +998,36 @@ def apply_qwen_preset(
             gr.update(value=2),
             gr.update(value=QWEN_DEFAULT_DENOISE),
             gr.update(value=True),
+            status,
+        )
+
+    if preset == "nacktscanner_quality":
+        unets = scan_qwen_unets()
+        bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
+        status = (
+            "Preset aktiv: nacktscanner quality (BF16, 26 Steps, CFG 5.0 + CFGNorm 1.0, Omni LoRA 1.0, "
+            "res_multistep/simple, Fotorealismus-Boost aus, Auflösung 1280, 2 Varianten/Bild, Prompt vorbelegt). "
+            "Für Bulk einfach mehrere Bilder im Bulk-Feld hochladen."
+        )
+        return (
+            gr.Dropdown(choices=choices, value=omni),
+            gr.update(value=1.0),
+            gr.Dropdown(choices=choices, value="None"),
+            gr.update(value=1.0),
+            gr.update(value=26),
+            gr.update(value=5.0),
+            gr.update(value="res_multistep"),
+            gr.update(value="simple"),
+            gr.update(value=1.0),
+            gr.update(value=False),
+            gr.update(value=QWEN_REALISM_NEG_DEFAULT),
+            gr.update(value=1280),
+            gr.Dropdown(choices=unets, value=bf16_unet),
+            gr.update(value=QWEN_NACKTSCANNER_PROMPT),
+            gr.update(value="default"),
+            gr.update(value=2),
+            gr.update(value=QWEN_DEFAULT_DENOISE),
+            gr.update(value=False),
             status,
         )
 
@@ -4336,13 +4366,17 @@ def build_ui() -> gr.Blocks:
                                     "Preset: turbonu (8 Steps, BF16, 5×, Auto-Prompt)",
                                     variant="secondary",
                                 )
+                                qwen_preset_quality_btn = gr.Button(
+                                    "Preset: Max-Qualität (26 Steps, CFG 3.5, simple, 1280px, 2×)",
+                                    variant="secondary",
+                                )
                             with gr.Row():
                                 qwen_preset_nacktscanner_btn = gr.Button(
                                     "Preset: nacktscanner (8 Steps, BF16, 1280px, 2×, Auto-Prompt)",
                                     variant="secondary",
                                 )
-                                qwen_preset_quality_btn = gr.Button(
-                                    "Preset: Max-Qualität (26 Steps, CFG 3.5, simple, 1280px, 2×)",
+                                qwen_preset_nacktscanner_quality_btn = gr.Button(
+                                    "Preset: nacktscanner quality (26 Steps, CFG 5.0, BF16, 1280px, 2×)",
                                     variant="secondary",
                                 )
                             qwen_image_in = gr.Image(
@@ -5215,6 +5249,11 @@ def build_ui() -> gr.Blocks:
         )
         qwen_preset_nacktscanner_btn.click(
             fn=lambda: apply_qwen_preset("nacktscanner"),
+            inputs=[],
+            outputs=qwen_preset_outputs,
+        )
+        qwen_preset_nacktscanner_quality_btn.click(
+            fn=lambda: apply_qwen_preset("nacktscanner_quality"),
             inputs=[],
             outputs=qwen_preset_outputs,
         )
