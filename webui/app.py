@@ -73,6 +73,7 @@ QWEN_TURBO_LORA = "chatrlabs-omni-turbo-8step-fp32.safetensors"
 QWEN_DEFAULT_STEPS = 35
 QWEN_DEFAULT_CFG = 3.5
 QWEN_DEFAULT_CFG_NORM = 1.0
+QWEN_DEFAULT_DENOISE = 1.0
 QWEN_DEFAULT_RESOLUTION = 0
 QWEN_DEFAULT_SAMPLER = "res_multistep"
 QWEN_DEFAULT_SCHEDULER = "beta"
@@ -118,6 +119,9 @@ QWEN_NODE_VAE_DECODE = "9"
 QWEN_NODE_SAVE_IMAGE = "10"
 QWEN_NODE_LOAD_REF_IMAGE = "11"
 QWEN_NODE_CFG_NORM = "12"
+QWEN_NODE_SCALE_WORK = "13"
+QWEN_NODE_VAE_ENCODE = "14"
+QWEN_NODE_SCALE_REF = "15"
 
 QWEN_REQUIRED_NODE_IDS = (
     QWEN_NODE_LOAD_IMAGE,
@@ -143,6 +147,21 @@ QWEN_INPAINT_PRESET_FULL_FRONT = "2. Ganzer Körper Front"
 QWEN_INPAINT_PRESET_LOWER_BACK = "3. Unterkörper Hinten"
 QWEN_INPAINT_PRESET_FULL_BACK = "4. Ganzer Körper Hinten"
 QWEN_INPAINT_PRESET_FULL_UNIVERSAL = "5. Ganzer Körper (Universal)"
+QWEN_INPAINT_PRESET_FABRIC_SKIN = "6. Stoff-Konturen & Falten (Haut darunter)"
+QWEN_INPAINT_PRESET_FABRIC_UNDERLAYER = "7. Stoff-Konturen & Falten (Unterkleidung darunter)"
+QWEN_INPAINT_FABRIC_SKIN_NEG = (
+    "plastic skin, waxy skin, airbrushed, overly smooth skin, glossy skin, "
+    "cgi, 3d render, doll, beauty filter, retouched, oversaturated, "
+    "thick opaque fabric, flattened folds, missing creases, altered silhouette, "
+    "distorted anatomy, oversized anatomy, enlarged body parts"
+)
+QWEN_INPAINT_FABRIC_UNDERLAYER_NEG = (
+    "plastic skin, waxy skin, airbrushed, overly smooth skin, glossy skin, "
+    "cgi, 3d render, doll, beauty filter, retouched, oversaturated, "
+    "thick opaque fabric, flattened folds, missing creases, altered silhouette, "
+    "distorted anatomy, oversized anatomy, enlarged body parts, "
+    "fully nude, missing underwear"
+)
 QWEN_INPAINT_PRESET_CHOICES = [
     QWEN_INPAINT_PRESET_CLOTHES,
     QWEN_INPAINT_PRESET_UPPER_FRONT,
@@ -150,6 +169,8 @@ QWEN_INPAINT_PRESET_CHOICES = [
     QWEN_INPAINT_PRESET_LOWER_BACK,
     QWEN_INPAINT_PRESET_FULL_BACK,
     QWEN_INPAINT_PRESET_FULL_UNIVERSAL,
+    QWEN_INPAINT_PRESET_FABRIC_SKIN,
+    QWEN_INPAINT_PRESET_FABRIC_UNDERLAYER,
 ]
 QWEN_INPAINT_CLOTHES_PLACEHOLDER = (
     "z. B. sheer black lace bralette fabric, realistic textile weave, preserving natural folds and shadows"
@@ -243,6 +264,40 @@ QWEN_INPAINT_PRESETS: dict[str, dict[str, Any]] = {
             "keeping realistic unenhanced proportions, natural gravity, subtle skin folds and authentic skin texture. "
             "Match the exact skin tone, ambient room lighting, shadows and camera noise of all visible skin areas in <image1>. "
             "Keep face, hair, limbs and background of <image1> unchanged."
+        ),
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+    QWEN_INPAINT_PRESET_FABRIC_SKIN: {
+        "denoise": 0.74,
+        "mask_blur": 12,
+        "mask_grow": 4,
+        "use_omni": True,
+        "omni_strength": 0.68,
+        "grain": 0.02,
+        "mask_prompt": "clothing",
+        "negative_prompt": QWEN_INPAINT_FABRIC_SKIN_NEG,
+        "prompt": (
+            "Edit <image1>: refine only the masked clothing fabric in <image1>, preserving the exact garment cut, silhouette, seams, natural folds, tension creases, and original shadow patterns. "
+            "Make the existing fabric ultra-thin, delicately sheer, and form-fitting so every textile fold, weave texture, and contour is sharply defined while naturally revealing realistic bare human skin and subtle anatomical contours directly beneath the fabric, strictly following the original body shape and shadows of <image1>. "
+            "Match the exact skin tone, fine pores, ambient lighting, color temperature, and camera grain of visible skin in <image1>. "
+            "Keep face, hair, uncovered skin, pose, body proportions, and background of <image1> completely unchanged."
+        ),
+        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+    },
+    QWEN_INPAINT_PRESET_FABRIC_UNDERLAYER: {
+        "denoise": 0.70,
+        "mask_blur": 12,
+        "mask_grow": 4,
+        "use_omni": True,
+        "omni_strength": 0.55,
+        "grain": 0.02,
+        "mask_prompt": "clothing",
+        "negative_prompt": QWEN_INPAINT_FABRIC_UNDERLAYER_NEG,
+        "prompt": (
+            "Edit <image1>: refine only the masked outer clothing fabric in <image1>, preserving the exact garment cut, silhouette, seams, natural folds, tension creases, and original shadow patterns. "
+            "Make the existing outer fabric fine, softly translucent, and form-fitting so every textile fold, weave texture, and contour is sharply defined, naturally revealing realistic underlying clothing or fitted undergarments (subtle straps, seams, fabric edges, and soft shadow contours) and natural skin tone beneath the outer garment strictly following the original body shape and shadows of <image1>. "
+            "Match the exact lighting, color temperature, skin tone of visible skin, and camera grain of <image1>. "
+            "Keep face, hair, uncovered skin, pose, body proportions, and background of <image1> completely unchanged."
         ),
         "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
     },
@@ -863,6 +918,7 @@ def apply_qwen_preset(
             gr.update(value=QWEN_TURBONU_PROMPT),
             gr.update(value="default"),
             gr.update(value=5),
+            gr.update(value=QWEN_DEFAULT_DENOISE),
             status,
         )
 
@@ -888,6 +944,7 @@ def apply_qwen_preset(
             gr.update(),
             gr.update(),
             gr.update(),
+            gr.update(value=QWEN_DEFAULT_DENOISE),
             status,
         )
 
@@ -914,6 +971,7 @@ def apply_qwen_preset(
         gr.update(value=QWEN_TURBONU_PROMPT),
         gr.update(value="default"),
         gr.update(value=2),
+        gr.update(value=QWEN_DEFAULT_DENOISE),
         status,
     )
 
@@ -921,7 +979,7 @@ def apply_qwen_preset(
 def apply_qwen_inpaint_preset(
     preset: str,
 ) -> tuple[Any, ...]:
-    """Apply one of the 6 Qwen Contour Inpaint presets and prefill sliders plus main prompt."""
+    """Apply one of the 8 Qwen Contour Inpaint presets and prefill sliders plus main prompt."""
     choices = scan_non_wan22_loras()
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
 
@@ -941,11 +999,12 @@ def apply_qwen_inpaint_preset(
         lora_strength = 0.0
 
     mask_prompt_val = str(cfg.get("mask_prompt", QWEN_INPAINT_DEFAULT_MASK_PROMPT))
+    neg_prompt_val = str(cfg.get("negative_prompt", QWEN_REALISM_NEG_DEFAULT))
     prompt_update = gr.update(
         value=str(cfg["prompt"]),
         placeholder=str(cfg.get("placeholder", QWEN_INPAINT_CLOTHES_PLACEHOLDER)),
     )
-    neg_prompt_update = gr.update(value=QWEN_REALISM_NEG_DEFAULT)
+    neg_prompt_update = gr.update(value=neg_prompt_val)
     mask_prompt_update = gr.update(value=mask_prompt_val)
     status = (
         f"Kontur-Inpaint-Preset aktiv: {preset_key} | "
@@ -1200,10 +1259,15 @@ def build_qwen_edit_graph(
     sampler_name: str = QWEN_DEFAULT_SAMPLER,
     scheduler: str = QWEN_DEFAULT_SCHEDULER,
     cfg_norm_strength: float = QWEN_DEFAULT_CFG_NORM,
+    denoise: float = QWEN_DEFAULT_DENOISE,
     resolution: int = QWEN_DEFAULT_RESOLUTION,
     cache_dtype: str = "default",
+    orig_width: int | None = None,
+    orig_height: int | None = None,
+    ref_width: int | None = None,
+    ref_height: int | None = None,
 ) -> dict[str, Any]:
-    """Build a Qwen-Image-2.1 ComfyUI API graph with BF16/INT8, CFGNorm, and Turbo LoRA support."""
+    """Build a Qwen-Image-2.1 ComfyUI API graph with BF16/INT8, CFGNorm, Turbo LoRA, and optional Img2Img denoise."""
     prompt_graph = copy.deepcopy(template)
 
     prompt_graph[QWEN_NODE_UNET_LOADER]["inputs"]["unet_name"] = unet_name
@@ -1212,6 +1276,10 @@ def build_qwen_edit_graph(
     text_encode_inputs = prompt_graph[QWEN_NODE_TEXT_ENCODE]["inputs"]
     text_encode_inputs.pop("images.image_1", None)
     text_encode_inputs.pop("images.image_2", None)
+
+    used_denoise = max(0.05, min(1.0, float(denoise)))
+    used_resolution = max(0, int(resolution))
+    use_img2img_latent = bool(uploaded_image_name) and used_denoise < 0.99
 
     if uploaded_image_name:
         prompt_graph[QWEN_NODE_LOAD_IMAGE]["inputs"]["image"] = uploaded_image_name
@@ -1235,7 +1303,7 @@ def build_qwen_edit_graph(
 
     text_encode_inputs["prompt"] = prompt_text
     text_encode_inputs["negative_prompt"] = neg_clean
-    text_encode_inputs["resolution"] = max(0, int(resolution))
+    text_encode_inputs["resolution"] = used_resolution
 
     prompt_graph[QWEN_NODE_CACHE]["inputs"]["device"] = "auto"
     prompt_graph[QWEN_NODE_CACHE]["inputs"]["dtype"] = (
@@ -1258,15 +1326,72 @@ def build_qwen_edit_graph(
         prompt_graph.pop(QWEN_NODE_CFG_NORM, None)
         prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["model"] = [QWEN_NODE_CACHE, 0]
 
-    prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["seed"] = int(seed)
-    prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["steps"] = max(1, int(steps))
-    prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["cfg"] = used_cfg
-    prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["sampler_name"] = (
-        sampler_name or QWEN_DEFAULT_SAMPLER
-    )
-    prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["scheduler"] = (
-        scheduler or QWEN_DEFAULT_SCHEDULER
-    )
+    ks_inputs = prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]
+    ks_inputs["seed"] = int(seed)
+    ks_inputs["steps"] = max(1, int(steps))
+    ks_inputs["cfg"] = used_cfg
+    ks_inputs["sampler_name"] = sampler_name or QWEN_DEFAULT_SAMPLER
+    ks_inputs["scheduler"] = scheduler or QWEN_DEFAULT_SCHEDULER
+
+    if use_img2img_latent:
+        if not orig_width or not orig_height or int(orig_width) <= 0 or int(orig_height) <= 0:
+            raise ValueError(
+                "Img2Img-Denoising (< 1.00) benötigt gültige Bildabmessungen (orig_width, orig_height)."
+            )
+        work_w, work_h = compute_qwen_work_dimensions(
+            int(orig_width), int(orig_height), used_resolution
+        )
+        prompt_graph[QWEN_NODE_SCALE_WORK] = {
+            "class_type": "ImageScale",
+            "inputs": {
+                "image": [QWEN_NODE_LOAD_IMAGE, 0],
+                "upscale_method": "lanczos",
+                "width": work_w,
+                "height": work_h,
+                "crop": "disabled",
+            },
+            "_meta": {"title": "Scale Primary Image to Working Resolution (Multiple of 32)"},
+        }
+        prompt_graph[QWEN_NODE_VAE_ENCODE] = {
+            "class_type": "VAEEncode",
+            "inputs": {
+                "pixels": [QWEN_NODE_SCALE_WORK, 0],
+                "vae": [QWEN_NODE_VAE_LOADER, 0],
+            },
+            "_meta": {"title": "VAE Encode Primary Image (Img2Img Latent)"},
+        }
+        text_encode_inputs["images.image_1"] = [QWEN_NODE_SCALE_WORK, 0]
+        text_encode_inputs["resolution"] = 0
+
+        if (
+            uploaded_ref_image_name
+            and used_resolution > 0
+            and ref_width
+            and ref_height
+            and int(ref_width) > 0
+            and int(ref_height) > 0
+        ):
+            ref_w_work, ref_h_work = compute_qwen_work_dimensions(
+                int(ref_width), int(ref_height), used_resolution
+            )
+            prompt_graph[QWEN_NODE_SCALE_REF] = {
+                "class_type": "ImageScale",
+                "inputs": {
+                    "image": [QWEN_NODE_LOAD_REF_IMAGE, 0],
+                    "upscale_method": "lanczos",
+                    "width": ref_w_work,
+                    "height": ref_h_work,
+                    "crop": "disabled",
+                },
+                "_meta": {"title": "Scale Reference Image to Working Resolution"},
+            }
+            text_encode_inputs["images.image_2"] = [QWEN_NODE_SCALE_REF, 0]
+
+        ks_inputs["latent_image"] = [QWEN_NODE_VAE_ENCODE, 0]
+        ks_inputs["denoise"] = used_denoise
+    else:
+        ks_inputs["latent_image"] = [QWEN_NODE_TEXT_ENCODE, 2]
+        ks_inputs["denoise"] = 1.0
 
     active_loras = normalize_loras(loras)
     prompt_graph.pop(QWEN_NODE_LORA_LOADER, None)
@@ -2343,6 +2468,9 @@ _QWEN_BASE_NODE_LABELS: dict[str, str] = {
     QWEN_NODE_LORA_LOADER: "LoRA anwenden",
     QWEN_NODE_CACHE: "KV-Cache initialisieren",
     QWEN_NODE_CFG_NORM: "CFGNorm vorbereiten",
+    QWEN_NODE_SCALE_WORK: "Arbeitsauflösung skalieren",
+    QWEN_NODE_VAE_ENCODE: "Eingabebild-Latent enkodieren (Img2Img)",
+    QWEN_NODE_SCALE_REF: "Referenzbild skalieren",
     QWEN_NODE_TEXT_ENCODE: "Prompt & Bild enkodieren",
     QWEN_NODE_KSAMPLER: "Sampling (Qwen-Image-2.1)",
     QWEN_NODE_VAE_DECODE: "VAE-Decode",
@@ -2465,6 +2593,7 @@ def run_qwen_edit(
     sampler_name: str,
     scheduler: str,
     cfg_norm_strength: float,
+    denoise: float,
     seed_input: int | float,
     num_generations: int | float,
     resolution: int | float,
@@ -2506,6 +2635,7 @@ def run_qwen_edit(
         used_sampler = sampler_name or QWEN_DEFAULT_SAMPLER
         used_scheduler = scheduler or QWEN_DEFAULT_SCHEDULER
         used_cfg_norm = max(0.0, float(cfg_norm_strength))
+        req_denoise = max(0.05, min(1.0, float(denoise)))
         used_resolution = max(0, int(resolution or 0))
 
         neg_final = negative_prompt or ""
@@ -2565,9 +2695,13 @@ def run_qwen_edit(
         template = load_qwen_workflow_template()
 
         uploaded_ref_name: str | None = None
+        ref_w: int | None = None
+        ref_h: int | None = None
         if ref_image is not None:
+            ref_rgb = ref_image.convert("RGB")
+            ref_w, ref_h = ref_rgb.size
             uploaded_ref_name = upload_pil_image_to_comfyui(
-                ref_image.convert("RGB"), f"qwen_ref_{run_tag}.png"
+                ref_rgb, f"qwen_ref_{run_tag}.png"
             )
 
         used_seeds: list[int] = []
@@ -2578,17 +2712,29 @@ def run_qwen_edit(
 
         for img_idx, (img_label, img_source) in enumerate(input_items):
             uploaded_image_name: str | None = None
+            orig_w: int | None = None
+            orig_h: int | None = None
             if isinstance(img_source, Path):
                 with Image.open(img_source) as raw_img:
                     rgb_img = raw_img.convert("RGB")
+                orig_w, orig_h = rgb_img.size
                 uploaded_image_name = upload_pil_image_to_comfyui(
                     rgb_img, f"qwen_bulk_{run_tag}_{img_idx + 1}.png"
                 )
                 rgb_img.close()
             elif img_source is not None:
+                rgb_img = img_source.convert("RGB")
+                orig_w, orig_h = rgb_img.size
                 uploaded_image_name = upload_pil_image_to_comfyui(
-                    img_source.convert("RGB"), f"qwen_input_{run_tag}.png"
+                    rgb_img, f"qwen_input_{run_tag}.png"
                 )
+
+            if uploaded_image_name and req_denoise < 0.99:
+                denoise_label = f"{req_denoise:.2f} (Img2Img)"
+            elif uploaded_image_name:
+                denoise_label = "1.00 (nativ)"
+            else:
+                denoise_label = "1.00 (T2I)"
 
             object_info = fetch_object_info()
 
@@ -2618,7 +2764,7 @@ def run_qwen_edit(
                 )
                 running_status = (
                     f"Läuft (Qwen-Image-2.1 | {mode_tag} | {used_unet}): {step_scope} | "
-                    f"Seed: {run_seed} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                    f"Denoise: {denoise_label} | Seed: {run_seed} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                     f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label}"
                 )
                 prompt_graph = build_qwen_edit_graph(
@@ -2635,8 +2781,13 @@ def run_qwen_edit(
                     sampler_name=used_sampler,
                     scheduler=used_scheduler,
                     cfg_norm_strength=used_cfg_norm,
+                    denoise=req_denoise,
                     resolution=used_resolution,
                     cache_dtype=cache_dtype,
+                    orig_width=orig_w,
+                    orig_height=orig_h,
+                    ref_width=ref_w,
+                    ref_height=ref_h,
                 )
 
                 validation_errors = validate_workflow_against_object_info(
@@ -2716,7 +2867,7 @@ def run_qwen_edit(
                         zip_update = gr.update(value=zip_file, visible=True)
                     status_msg = (
                         f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
-                        f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                        f"Denoise: {denoise_label} | Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                         f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | Dauer: {elapsed:.1f}s"
                     )
                     p_html = render_progress_html(
@@ -2755,7 +2906,7 @@ def run_qwen_edit(
                 status_msg = (
                     f"{done_prefix} | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
                     + (f"Bulk: {img_label} | " if is_bulk else "")
-                    + f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
+                    + f"Denoise: {denoise_label} | Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                     + f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | Auflösung: {used_resolution} | "
                     + f"Realismus-Boost: {'an' if realism_boost else 'aus'} | LoRAs: {lora_label} | "
                     + f"Dauer: {elapsed:.1f}s | Letzte Prompt-ID: {last_prompt_id}"
@@ -3024,6 +3175,7 @@ def run_qwen_contour_inpaint(
         used_sampler = sampler_name or QWEN_DEFAULT_SAMPLER
         used_scheduler = scheduler or QWEN_DEFAULT_SCHEDULER
         used_cfg_norm = max(0.0, float(cfg_norm_strength))
+        req_denoise = max(0.05, min(1.0, float(denoise)))
         used_resolution = max(0, int(resolution or 0))
         used_denoise = max(0.05, min(1.0, float(denoise)))
         used_blur = max(0, min(32, int(mask_blur)))
@@ -3669,6 +3821,14 @@ def build_ui() -> gr.Blocks:
                             value=-1,
                             precision=0,
                         )
+                    qwen_denoise_in = gr.Slider(
+                        label="Denoising Strength",
+                        info="1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent des Eingabebilds: 0.35–0.65 erhält Falten, Konturen & Pose stark; 0.70–0.90 stärkere Änderung bei erhaltener Grundstruktur.",
+                        minimum=0.10,
+                        maximum=1.0,
+                        step=0.01,
+                        value=QWEN_DEFAULT_DENOISE,
+                    )
                     qwen_num_generations_in = gr.Slider(
                         label="Anzahl Generierungen",
                         info="Erzeugt N Varianten pro Eingabebild nacheinander (im Bulk-Modus: Bilder × Varianten, VRAM-sicher).",
@@ -4317,6 +4477,7 @@ def build_ui() -> gr.Blocks:
             qwen_prompt_in,
             qwen_cache_dtype_in,
             qwen_num_generations_in,
+            qwen_denoise_in,
             status_out,
         ]
         qwen_preset_turbo_btn.click(
@@ -4353,6 +4514,7 @@ def build_ui() -> gr.Blocks:
                 qwen_sampler_in,
                 qwen_scheduler_in,
                 qwen_cfg_norm_in,
+                qwen_denoise_in,
                 qwen_seed_in,
                 qwen_num_generations_in,
                 qwen_resolution_in,
