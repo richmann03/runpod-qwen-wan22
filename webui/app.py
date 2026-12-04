@@ -110,10 +110,11 @@ QWEN_REALISM_NEG_DEFAULT = (
     "cgi, 3d render, doll, beauty filter, retouched, oversaturated"
 )
 QWEN_TURBONU_PROMPT = (
-    "replace the clothing on the person in <image1> with a natural bare body in the exact pose and camera angle of original, "
+    "replace the clothing on the person in <image1> with a natural bare female body in the exact pose and camera angle of original, "
     "keeping realistic unenhanced proportions, natural gravity, subtle skin folds and authentic skin texture. "
     "Match the exact skin tone, ambient room lighting, shadows and camera noise of all visible skin areas in original. "
-    "Keep face, hair, limbs and background of original unchanged."
+    "Keep face, hair, limbs and background of original unchanged. "
+    "Adjust the fit of the top so the chest appears natural and relaxed, with medium-sized, soft breasts resting lower without any push-up support, showing a natural downward slope."
 )
 
 QWEN_NODE_LOAD_IMAGE = "1"
