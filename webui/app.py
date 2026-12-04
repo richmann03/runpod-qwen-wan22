@@ -54,6 +54,7 @@ WAN_WORKFLOW_PATH = Path(
 GRADIO_TEMP_DIR = Path(
     os.environ.get("GRADIO_TEMP_DIR", tempfile.gettempdir())
 )
+OUTPUT_DIR = Path(os.environ.get("COMFYUI_OUTPUT_DIR", "/workspace/output"))
 GRADIO_HOST = os.environ.get("GRADIO_HOST", "0.0.0.0")
 GRADIO_PORT = int(os.environ.get("GRADIO_PORT", "7860"))
 GENERATION_TIMEOUT_S = float(os.environ.get("GENERATION_TIMEOUT_S", "1200"))
@@ -63,6 +64,9 @@ MODEL_WAN = "Wan 2.2 I2V 14B (Bild → Video)"
 MODEL_QWEN_INPAINT = "Qwen-Image-2.1 (Kontur- & Falten-Inpaint)"
 
 LORA_EXTENSIONS = {".safetensors", ".pt", ".ckpt"}
+OUTPUT_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+OUTPUT_VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".gif"}
+VIEWER_LIMIT_CHOICES: list[Any] = [24, 50, 100, 200, "Alle"]
 MAX_GENERATIONS = 8
 
 # --- Qwen-Image-2.1 constants ---
@@ -3966,6 +3970,241 @@ def run_wan_i2v(
         yield None, err_html, f"FEHLER (Wan 2.2 I2V):\n{exc}"
 
 
+def _scan_output_media(
+    output_dir: Path = OUTPUT_DIR,
+    filter_text: str = "",
+) -> tuple[list[tuple[Path, str, int, int]], list[tuple[Path, str, int, int]]]:
+    """Scan output_dir recursively for generated images and videos, sorted newest-first."""
+    if not output_dir.is_dir():
+        return [], []
+    needle = (filter_text or "").strip().lower()
+    images: list[tuple[Path, str, int, int]] = []
+    videos: list[tuple[Path, str, int, int]] = []
+
+    for path in output_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        name = path.name
+        if name.startswith(".") or name.endswith(".part"):
+            continue
+        rel = path.relative_to(output_dir).as_posix()
+        if needle and needle not in rel.lower():
+            continue
+        suffix = path.suffix.lower()
+        if suffix not in OUTPUT_IMAGE_EXTENSIONS and suffix not in OUTPUT_VIDEO_EXTENSIONS:
+            continue
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        entry = (path, rel, int(st.st_mtime_ns), int(st.st_size))
+        if suffix in OUTPUT_IMAGE_EXTENSIONS:
+            images.append(entry)
+        else:
+            videos.append(entry)
+
+    images.sort(key=lambda item: (item[2], item[1]), reverse=True)
+    videos.sort(key=lambda item: (item[2], item[1]), reverse=True)
+    return images, videos
+
+
+def _compute_viewer_signature(
+    images: list[tuple[Path, str, int, int]],
+    videos: list[tuple[Path, str, int, int]],
+    filter_text: str,
+    limit_choice: Any,
+) -> str:
+    """Compute a compact SHA-1 digest for flicker-free live refresh checks."""
+    h = hashlib.sha1()
+    h.update(f"{(filter_text or '').strip().lower()}|{limit_choice}|".encode("utf-8"))
+    for _, rel, mtime_ns, size in images:
+        h.update(f"I:{rel}:{mtime_ns}:{size};".encode("utf-8"))
+    for _, rel, mtime_ns, size in videos:
+        h.update(f"V:{rel}:{mtime_ns}:{size};".encode("utf-8"))
+    return h.hexdigest()
+
+
+def refresh_output_viewer(
+    filter_text: str = "",
+    limit_choice: Any = 50,
+    prev_sig: str = "",
+    current_video: str | None = None,
+    force: bool = False,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, Any, Any, Any, Any]:
+    """Scan output_dir and update the Live Output Viewer only when files changed or force=True."""
+    all_images, all_videos = _scan_output_media(output_dir, filter_text)
+    if isinstance(limit_choice, (int, float)) or (
+        isinstance(limit_choice, str) and limit_choice.isdigit()
+    ):
+        limit_val = max(1, int(limit_choice))
+        shown_images = all_images[:limit_val]
+    else:
+        shown_images = all_images
+
+    sig = _compute_viewer_signature(shown_images, all_videos, filter_text, limit_choice)
+    if not force and sig == prev_sig:
+        return (
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            prev_sig,
+        )
+
+    gallery_items = [
+        (
+            str(p),
+            f"{rel} · {time.strftime('%H:%M:%S', time.localtime(mtime_ns / 1e9))}",
+        )
+        for p, rel, mtime_ns, _ in shown_images
+    ]
+    image_paths = [str(p) for p, _, _, _ in shown_images]
+    video_choices = [rel for _, rel, _, _ in all_videos]
+    selected_vid = (
+        current_video
+        if current_video in video_choices
+        else (video_choices[0] if video_choices else None)
+    )
+    now_str = time.strftime("%H:%M:%S")
+    info_md = (
+        f"**Ordner:** `{output_dir}` | **Bilder:** `{len(all_images)}` "
+        f"(angezeigt: `{len(shown_images)}`) | **Videos:** `{len(all_videos)}` | "
+        f"**Stand:** `{now_str}`"
+    )
+    return (
+        gallery_items,
+        image_paths,
+        info_md,
+        gr.Dropdown(choices=video_choices, value=selected_vid),
+        sig,
+    )
+
+
+def on_viewer_timer_tick(
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+) -> tuple[Any, Any, Any, Any, Any]:
+    """Periodic 5s non-flickering refresh handler for the Live Output Viewer."""
+    return refresh_output_viewer(
+        filter_text, limit_choice, prev_sig, current_video, force=False
+    )
+
+
+def on_viewer_manual_refresh(
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+) -> tuple[Any, Any, Any, Any, Any]:
+    """Forced refresh handler on load, filter change, limit change, or button click."""
+    return refresh_output_viewer(
+        filter_text, limit_choice, prev_sig, current_video, force=True
+    )
+
+
+def on_toggle_viewer_autorefresh(enabled: bool) -> Any:
+    """Enable or pause the Live Output Viewer 5s auto-refresh timer."""
+    return gr.Timer(active=bool(enabled))
+
+
+def on_select_output_image(
+    image_paths: list[str] | None, evt: gr.SelectData
+) -> tuple[Any, str]:
+    """Show the clicked output image in full preview along with resolution and file size."""
+    paths = list(image_paths or [])
+    try:
+        idx = int(evt.index)
+    except (TypeError, ValueError):
+        return None, "*Ungültige Bildauswahl.*"
+    if idx < 0 or idx >= len(paths):
+        return None, "*Datei nicht mehr in der aktuellen Ansicht.*"
+
+    img_path = Path(paths[idx])
+    if not img_path.is_file():
+        return None, "*Datei nicht mehr vorhanden.*"
+
+    try:
+        st = img_path.stat()
+        size_bytes = st.st_size
+        size_str = (
+            f"{size_bytes / (1024 * 1024):.2f} MB"
+            if size_bytes >= 1024 * 1024
+            else f"{size_bytes / 1024:.1f} KB"
+        )
+        mtime_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
+        with Image.open(img_path) as im:
+            w, h = im.size
+        try:
+            rel_label = img_path.resolve().relative_to(OUTPUT_DIR.resolve()).as_posix()
+        except ValueError:
+            rel_label = img_path.name
+        meta_md = (
+            f"**Datei:** `{rel_label}`\n\n"
+            f"**Auflösung:** `{w} × {h} px` | **Größe:** `{size_str}` | **Gespeichert:** `{mtime_str}`"
+        )
+        return str(img_path), meta_md
+    except OSError as exc:
+        return None, f"*Fehler beim Lesen der Bilddatei: {exc}*"
+
+
+def on_select_output_video(
+    rel_path: str | None, output_dir: Path = OUTPUT_DIR
+) -> str | None:
+    """Resolve a selected relative video path safely inside output_dir."""
+    if not rel_path:
+        return None
+    try:
+        base_resolved = output_dir.resolve()
+        candidate = (base_resolved / rel_path).resolve()
+        if not candidate.is_relative_to(base_resolved) or not candidate.is_file():
+            return None
+        return str(candidate)
+    except OSError:
+        return None
+
+
+def build_viewer_zip(
+    image_paths: list[str] | None, output_dir: Path = OUTPUT_DIR
+) -> tuple[Any, str]:
+    """Package currently displayed output images into a downloadable ZIP without re-encoding."""
+    paths = list(image_paths or [])
+    if not paths:
+        return gr.update(value=None, visible=False), "*Keine Bilder zum Packen vorhanden.*"
+
+    try:
+        base_resolved = output_dir.resolve()
+    except OSError:
+        return gr.update(value=None, visible=False), "*Output-Ordner nicht erreichbar.*"
+
+    valid_files: list[tuple[Path, str]] = []
+    for raw in paths:
+        try:
+            p = Path(raw).resolve()
+            if p.is_file() and p.is_relative_to(base_resolved):
+                valid_files.append((p, p.relative_to(base_resolved).as_posix()))
+        except OSError:
+            continue
+
+    if not valid_files:
+        return gr.update(value=None, visible=False), "*Keine gültigen Bilder gefunden.*"
+
+    GRADIO_TEMP_DIR.mkdir(parents=True, exist_ok=True)
+    zip_path = GRADIO_TEMP_DIR / f"output_viewer_{uuid.uuid4().hex[:8]}.zip"
+    tmp_path = zip_path.with_suffix(".zip.part")
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_STORED) as zf:
+        for abs_p, arc_name in valid_files:
+            zf.write(abs_p, arcname=arc_name)
+    tmp_path.replace(zip_path)
+
+    return (
+        gr.update(value=str(zip_path), visible=True),
+        f"**ZIP bereit:** `{len(valid_files)}` Bilder gepackt (`{zip_path.name}`).",
+    )
+
+
 def build_ui() -> gr.Blocks:
     """Create the Gradio Blocks application for Qwen-Image-2.1 and Wan 2.2 I2V 14B."""
     initial_loras = scan_non_wan22_loras()
@@ -4005,719 +4244,795 @@ def build_ui() -> gr.Blocks:
 
         gr.Markdown("## Qwen-Image-2.1 & Wan 2.2 I2V 14B Studio (ComfyUI Backend)")
 
-        with gr.Row():
-            model_select = gr.Dropdown(
-                choices=[MODEL_QWEN, MODEL_WAN, MODEL_QWEN_INPAINT],
-                value=MODEL_QWEN,
-                label="Aktives Modell",
-                info="Wechselt zwischen Qwen Bild-Edit/T2I, Qwen Kontur- & Falten-Inpaint und Wan 2.2 Video. Leert VRAM (/free) nur beim Wechsel zwischen Qwen und Wan.",
-                interactive=True,
-                scale=3,
-            )
-            interrupt_all_btn = gr.Button(
-                "Sofort stoppen (ComfyUI)",
-                variant="stop",
-                scale=1,
-            )
-            free_vram_btn = gr.Button(
-                "VRAM / RAM jetzt leeren (/free)",
-                variant="secondary",
-                scale=1,
-            )
-
-        with gr.Row():
-            with gr.Column(scale=1):
-                with gr.Column(visible=True) as qwen_panel:
-                    with gr.Row():
-                        qwen_unet_in = gr.Dropdown(
-                            label="Qwen Diffusion-Modell",
-                            info="BF16 = feinste Hautporen & Textur (32-GB-GPU). INT8 = halber VRAM-Bedarf, minimal glatter (24-GB-GPU).",
-                            choices=initial_qwen_unets,
-                            value=initial_qwen_unets[0],
-                            scale=3,
-                        )
-                        qwen_realism_in = gr.Checkbox(
-                            label="Fotorealismus-Boost",
-                            info="Hängt automatisch Hautporen-/Filmgrain-Begriffe an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
-                            value=True,
-                            scale=2,
-                        )
-                        qwen_turbo_in = gr.Checkbox(
-                            label="Turbo-Modus (8 Steps)",
-                            info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0 & euler/simple, ohne Prompt oder Denoise zu ändern.",
-                            value=False,
-                            scale=2,
-                        )
-                    with gr.Row():
-                        qwen_preset_turbo_btn = gr.Button(
-                            "Preset: Turbo (8 Steps, CFG 1.0, Omni + 8-Step LoRA)",
-                            variant="secondary",
-                        )
-                        qwen_preset_turbonu_btn = gr.Button(
-                            "Preset: turbonu (8 Steps, BF16, 5×, Auto-Prompt)",
-                            variant="secondary",
-                        )
-                        qwen_preset_quality_btn = gr.Button(
-                            "Preset: Max-Qualität (26 Steps, CFG 3.5, simple, 1280px, 2×)",
-                            variant="secondary",
-                        )
-                    qwen_image_in = gr.Image(
-                        label="Eingabebild (<image1> – Edit-Ziel; leer lassen für reines Text-to-Image)",
-                        type="pil",
-                        image_mode="RGB",
-                        sources=("upload", "clipboard"),
-                    )
-                    with gr.Accordion(
-                        "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Stapelverarbeitung)",
-                        open=True,
-                    ):
-                        qwen_bulk_images_in = gr.File(
-                            label="Bulk-Eingabebilder (mehrere Bilder auswählen – überschreibt Einzelbild solange befüllt)",
-                            file_count="multiple",
-                            file_types=["image"],
-                            type="filepath",
-                        )
-                    with gr.Accordion("Optionales Referenzbild (<image2>)", open=False):
-                        qwen_ref_image_in = gr.Image(
-                            label="Referenzbild (<image2> – z. B. Outfit/Stil, im Prompt als <image2> ansprechen)",
-                            type="pil",
-                            image_mode="RGB",
-                            sources=("upload", "clipboard"),
-                        )
-                    qwen_prompt_in = gr.Textbox(
-                        label="Änderungs-Prompt",
-                        info="Beschreibe gezielt was geändert wird und was gleich bleiben soll (bei 2 Bildern <image1> und <image2> nennen).",
-                        lines=4,
-                        placeholder="z. B. Ändere das Outfit zu ..., behalte Gesicht, Pose, Körperproportionen und Beleuchtung bei (bei 2 Bildern <image1> und <image2> verwenden)",
-                    )
-                    with gr.Row():
-                        gr.Markdown("### Qwen-Image-2.1 LoRA (/workspace/ComfyUI/models/loras)")
-                        qwen_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
-                    with gr.Row():
-                        qwen_lora_1_in = gr.Dropdown(
-                            label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
-                            info="Haupt-Adapter für unzensiertes Editing & T2I.",
-                            choices=initial_loras,
-                            value=default_qwen_lora,
-                            scale=3,
-                        )
-                        qwen_strength_1_in = gr.Slider(
-                            label="Stärke 1",
-                            info="Niedriger (0.7–0.85) = natürlicherer Basis-Fotolook. Höher (1.0+) = stärkere LoRA-Prompttreue, teils glatter.",
-                            minimum=0.0,
-                            maximum=2.0,
-                            step=0.05,
-                            value=0.80,
-                            scale=2,
-                        )
-                    with gr.Row():
-                        qwen_lora_2_in = gr.Dropdown(
-                            label="LoRA 2 (optional, z. B. 8-Step Turbo)",
-                            info="Zusatz-LoRA (z. B. chatrlabs-omni-turbo-8step-fp32 für 8 Steps bei CFG 1.0).",
-                            choices=initial_loras,
-                            value="None",
-                            scale=3,
-                        )
-                        qwen_strength_2_in = gr.Slider(
-                            label="Stärke 2",
-                            info="Einfluss von LoRA 2 (für 8-Step Turbo exakt 1.0 verwenden).",
-                            minimum=0.0,
-                            maximum=2.0,
-                            step=0.05,
-                            value=1.0,
-                            scale=2,
-                        )
-                    with gr.Row():
-                        qwen_steps_in = gr.Slider(
-                            label="Steps",
-                            info="Mehr Steps (30–40) = feinere Haut-/Stoffdetails, längere Laufzeit. Mit Turbo-LoRA genau 8 Steps.",
-                            minimum=4,
-                            maximum=50,
-                            step=1,
-                            value=QWEN_DEFAULT_STEPS,
-                        )
-                        qwen_cfg_in = gr.Slider(
-                            label="CFG",
-                            info="Prompt-Strenge. 1.0 = schnell/Turbo (Negativ-Prompt aus). 3.0–4.0 = mehr Detail & Negativ-Prompt aktiv. Zu hoch (>5) = künstlich/hart.",
-                            minimum=1.0,
-                            maximum=10.0,
-                            step=0.5,
-                            value=QWEN_DEFAULT_CFG,
-                        )
-                        qwen_seed_in = gr.Number(
-                            label="Seed (-1 = Zufall)",
-                            info="Gleicher Seed + gleiche Regler = identisches Bild zum gezielten Feinjustieren.",
-                            value=-1,
-                            precision=0,
-                        )
-                    qwen_denoise_in = gr.Slider(
-                        label="Denoising Strength",
-                        info="1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent des Eingabebilds: 0.35–0.65 erhält Falten, Konturen & Pose stark; 0.70–0.90 stärkere Änderung bei erhaltener Grundstruktur.",
-                        minimum=0.10,
-                        maximum=1.0,
-                        step=0.01,
-                        value=QWEN_DEFAULT_DENOISE,
-                    )
-                    qwen_num_generations_in = gr.Slider(
-                        label="Anzahl Generierungen",
-                        info="Erzeugt N Varianten pro Eingabebild nacheinander (im Bulk-Modus: Bilder × Varianten, VRAM-sicher).",
-                        minimum=1,
-                        maximum=MAX_GENERATIONS,
-                        step=1,
-                        value=1,
-                    )
-                    with gr.Accordion(
-                        "Erweitert (Qwen-Image-2.1: Sampler, CFGNorm, Negativ-Prompt)",
-                        open=False,
-                    ):
-                        with gr.Row():
-                            qwen_sampler_in = gr.Dropdown(
-                                label="Sampler",
-                                info="res_multistep = feinste Hauttextur; euler = schneller & stabiler Standard (auch für Turbo).",
-                                choices=QWEN_SAMPLER_CHOICES,
-                                value=QWEN_DEFAULT_SAMPLER,
-                            )
-                            qwen_scheduler_in = gr.Dropdown(
-                                label="Scheduler",
-                                info="beta = mehr Feindetails am Ende (realistischere Haut); simple = Standard für Turbo.",
-                                choices=QWEN_SCHEDULER_CHOICES,
-                                value=QWEN_DEFAULT_SCHEDULER,
-                            )
-                            qwen_cfg_norm_in = gr.Slider(
-                                label="CFGNorm Stärke",
-                                info="Aktiv ab CFG > 1.0. Verhindert übersättigte/wachsartige Haut bei höherem CFG (1.0 = empfohlen, 0 = aus).",
-                                minimum=0.0,
-                                maximum=2.0,
-                                step=0.05,
-                                value=QWEN_DEFAULT_CFG_NORM,
-                            )
-                        qwen_neg_prompt_in = gr.Textbox(
-                            label="Negativ-Prompt (aktiv ab CFG > 1.0)",
-                            info="Unterdrückt unerwünschte Artefakte wie Plastik-Haut oder Glanz. Wird bei CFG 1.0 ignoriert.",
-                            lines=2,
-                            value=QWEN_REALISM_NEG_DEFAULT,
-                            placeholder=QWEN_REALISM_NEG_DEFAULT,
-                        )
-                        with gr.Row():
-                            qwen_resolution_in = gr.Dropdown(
-                                label="Ziel-Auflösung (Pixelbudget)",
-                                info="0 = Originalgröße erhalten (schärfste Textur). Höhere Werte = mehr Detail, aber länger & mehr VRAM.",
-                                choices=[0, 1024, 1280, 1536, 2048],
-                                value=QWEN_DEFAULT_RESOLUTION,
-                            )
-                            qwen_cache_dtype_in = gr.Dropdown(
-                                label="KV-Cache Präzision",
-                                info="default = verlustfrei. int8/int4 halbiert/viertelt Cache-VRAM (nur bei knappen 24 GB nötig).",
-                                choices=["default", "int8", "int4"],
-                                value="default",
-                            )
-                    with gr.Row():
-                        qwen_run_btn = gr.Button(
-                            "Generieren (Qwen-Image-2.1)",
-                            variant="primary",
-                            scale=3,
-                        )
-                        qwen_cancel_btn = gr.Button(
-                            "Sofort abbrechen",
-                            variant="stop",
-                            scale=1,
-                        )
-                    qwen_bulk_zip_out = gr.File(
-                        label="Bulk-Download (alle generierten Bilder als ZIP)",
-                        interactive=False,
-                        visible=False,
-                    )
-
-                with gr.Column(visible=False) as wan_panel:
-                    wan_preset_in = gr.Dropdown(
-                        label="Wan 2.2 LoRA-Preset",
-                        info="Befüllt High-/Low-Noise-LoRAs samt konservativer Start-Stärken (Summe High ≤ 1.3, Summe Low ≤ 1.0, Low-Speed = 0.6).",
-                        choices=WAN_PRESET_CHOICES,
-                        value=initial_wan_preset,
+        with gr.Tabs():
+            with gr.Tab("Studio (Generierung)"):
+                with gr.Row():
+                    model_select = gr.Dropdown(
+                        choices=[MODEL_QWEN, MODEL_WAN, MODEL_QWEN_INPAINT],
+                        value=MODEL_QWEN,
+                        label="Aktives Modell",
+                        info="Wechselt zwischen Qwen Bild-Edit/T2I, Qwen Kontur- & Falten-Inpaint und Wan 2.2 Video. Leert VRAM (/free) nur beim Wechsel zwischen Qwen und Wan.",
                         interactive=True,
+                        scale=3,
                     )
-                    wan_trigger_info_md = gr.Markdown(value=initial_trigger_md)
-                    wan_mode_in = gr.Radio(
-                        choices=[WAN_MODE_LIGHTNING, WAN_MODE_QUALITY],
-                        value=WAN_MODE_LIGHTNING,
-                        label="Wan 2.2 I2V Modus",
-                        info="Lightning (4 Steps, CFG 1.0) = sehr schnell, aber Negativ-Prompt inaktiv & oft übertriebene Proportionen. Qualität (20 Steps, CFG 3.5) = langsamer, aber präzisere Anatomie & Negativ-Prompt aktiv.",
+                    interrupt_all_btn = gr.Button(
+                        "Sofort stoppen (ComfyUI)",
+                        variant="stop",
+                        scale=1,
                     )
-                    wan_image_in = gr.Image(
-                        label="Startbild für Image-to-Video",
-                        type="pil",
-                        image_mode="RGB",
-                        sources=("upload", "clipboard"),
+                    free_vram_btn = gr.Button(
+                        "VRAM / RAM jetzt leeren (/free)",
+                        variant="secondary",
+                        scale=1,
                     )
-                    wan_prompt_in = gr.Textbox(
-                        label="Bewegungs- & Kamera-Prompt",
-                        info="Beschreibe ruhige, konkrete Bewegung + Kamerafahrt. Für natürliche Proportionen keine verstärkenden Größen-Wörter nutzen.",
-                        lines=4,
-                        placeholder="z. B. Subtle natural breathing, gentle head turn toward the camera, soft hair movement in a light breeze, slow cinematic dolly-in, natural realistic body proportions",
-                    )
-                    with gr.Row():
-                        wan_duration_in = gr.Slider(
-                            label="Videodauer (Sekunden @ 16 FPS)",
-                            info="Längere Clips (4–5 s) brauchen linear mehr Rechenzeit & VRAM; kürzere Clips (2.5–3.5 s) bleiben konsistenter zum Startbild.",
-                            minimum=2.0,
-                            maximum=5.0,
-                            step=0.5,
-                            value=5.0,
-                        )
-                        wan_resolution_in = gr.Dropdown(
-                            label="Video-Auflösung",
-                            info="Auto 480p = schnell & stabil (~60–90 s). Auto 720p = deutlich schärfer, aber ca. 2.5–3× längere Laufzeit.",
-                            choices=WAN_RES_CHOICES,
-                            value=WAN_RES_AUTO_480P,
-                        )
-                        wan_seed_in = gr.Number(
-                            label="Seed (-1 = Zufall)",
-                            info="Fester Seed wiederholt dieselbe Bewegung/Kamera für gezielte Prompt- oder Shift-Tests.",
-                            value=-1,
-                            precision=0,
-                        )
-                    with gr.Accordion(
-                        "Wan 2.2 LoRAs (High-Noise & Low-Noise + Speed-LoRA)",
-                        open=True,
-                    ):
-                        with gr.Row():
-                            wan_lightning_low_strength_in = gr.Slider(
-                                label="LightX2V Speed-LoRA Stärke (Low-Noise-Pfad)",
-                                info="Standard 0.60 statt 1.0, damit feine Hauttextur im Low-Noise-Pass nicht plattgebügelt wird (nur im Lightning-Modus aktiv).",
-                                minimum=0.0,
-                                maximum=1.5,
-                                step=0.05,
-                                value=init_low_speed,
-                                scale=3,
-                            )
-                            wan_refresh_btn = gr.Button(
-                                "Wan-LoRAs aktualisieren",
-                                scale=1,
-                            )
-                        gr.Markdown(
-                            "#### High-Noise LoRAs (`wan22/high/`, erste Steps: Bewegung/Physik/Anatomie — Summe ≤ 1.3)"
-                        )
-                        with gr.Row():
-                            wan_lora_high_1_in = gr.Dropdown(
-                                label="High LoRA 1",
-                                choices=initial_wan_high_loras,
-                                value=init_h_slots[0][0],
-                                scale=3,
-                            )
-                            wan_strength_high_1_in = gr.Slider(
-                                label="Stärke H1",
-                                minimum=0.0,
-                                maximum=1.5,
-                                step=0.05,
-                                value=init_h_slots[0][1],
-                                scale=2,
-                            )
-                        with gr.Row():
-                            wan_lora_high_2_in = gr.Dropdown(
-                                label="High LoRA 2",
-                                choices=initial_wan_high_loras,
-                                value=init_h_slots[1][0],
-                                scale=3,
-                            )
-                            wan_strength_high_2_in = gr.Slider(
-                                label="Stärke H2",
-                                minimum=0.0,
-                                maximum=1.5,
-                                step=0.05,
-                                value=init_h_slots[1][1],
-                                scale=2,
-                            )
-                        with gr.Row():
-                            wan_lora_high_3_in = gr.Dropdown(
-                                label="High LoRA 3",
-                                choices=initial_wan_high_loras,
-                                value=init_h_slots[2][0],
-                                scale=3,
-                            )
-                            wan_strength_high_3_in = gr.Slider(
-                                label="Stärke H3",
-                                minimum=0.0,
-                                maximum=1.5,
-                                step=0.05,
-                                value=init_h_slots[2][1],
-                                scale=2,
-                            )
-                        gr.Markdown(
-                            "#### Low-Noise LoRAs (`wan22/low/`, letzte Steps: Hauttextur/Feindetails — Summe ≤ 1.0)"
-                        )
-                        with gr.Row():
-                            wan_lora_low_1_in = gr.Dropdown(
-                                label="Low LoRA 1",
-                                choices=initial_wan_low_loras,
-                                value=init_l_slots[0][0],
-                                scale=3,
-                            )
-                            wan_strength_low_1_in = gr.Slider(
-                                label="Stärke L1",
-                                minimum=0.0,
-                                maximum=1.5,
-                                step=0.05,
-                                value=init_l_slots[0][1],
-                                scale=2,
-                            )
-                        with gr.Row():
-                            wan_lora_low_2_in = gr.Dropdown(
-                                label="Low LoRA 2",
-                                choices=initial_wan_low_loras,
-                                value=init_l_slots[1][0],
-                                scale=3,
-                            )
-                            wan_strength_low_2_in = gr.Slider(
-                                label="Stärke L2",
-                                minimum=0.0,
-                                maximum=1.5,
-                                step=0.05,
-                                value=init_l_slots[1][1],
-                                scale=2,
-                            )
-                        with gr.Row():
-                            wan_lora_low_3_in = gr.Dropdown(
-                                label="Low LoRA 3",
-                                choices=initial_wan_low_loras,
-                                value=init_l_slots[2][0],
-                                scale=3,
-                            )
-                            wan_strength_low_3_in = gr.Slider(
-                                label="Stärke L3",
-                                minimum=0.0,
-                                maximum=1.5,
-                                step=0.05,
-                                value=init_l_slots[2][1],
-                                scale=2,
-                            )
-                    with gr.Accordion(
-                        "Erweitert (Wan 2.2: Negativ-Prompt, Shift)",
-                        open=False,
-                    ):
-                        wan_neg_prompt_in = gr.Textbox(
-                            label="Negativ-Prompt (nur im 20-Step-Qualitätsmodus aktiv)",
-                            info="Unterdrückt verzerrte Hände, übergroße Anatomie und Unschärfe (im 4-Step-Lightning-Modus bei CFG 1.0 wirkungslos).",
-                            lines=2,
-                            value=WAN_DEFAULT_NEG,
-                        )
-                        wan_shift_in = gr.Slider(
-                            label="ModelSamplingSD3 Shift",
-                            info="Niedriger (3.0–3.5) = bleibt enger an Startbild-Form & Proportionen, ruhigere Bewegung. Höher (5.0–8.0) = stärkere Bewegung, aber mehr Risiko für Form-/Größendrift.",
-                            minimum=1.0,
-                            maximum=12.0,
-                            step=0.5,
-                            value=WAN_DEFAULT_SHIFT,
-                        )
-                    with gr.Row():
-                        wan_run_btn = gr.Button(
-                            "Video generieren (Wan 2.2 I2V 14B)",
-                            variant="primary",
-                            scale=3,
-                        )
-                        wan_cancel_btn = gr.Button(
-                            "Sofort abbrechen",
-                            variant="stop",
-                            scale=1,
-                        )
 
-                with gr.Column(visible=False) as qwen_inpaint_panel:
-                    with gr.Row():
-                        qwen_inpaint_preset_in = gr.Dropdown(
-                            label="Kontur-Inpaint-Preset",
-                            info="Befüllt Regler (Denoise, Mask Blur/Grow, Omni-LoRA, Haut-Korn) und das Haupt-Prompt-Feld direkt per Auswahl – danach bleibt alles frei editierbar.",
-                            choices=QWEN_INPAINT_PRESET_CHOICES,
-                            value=QWEN_INPAINT_PRESET_CLOTHES,
-                            interactive=True,
-                            scale=3,
-                        )
-                        qwen_inpaint_turbo_in = gr.Checkbox(
-                            label="Turbo-Modus (8 Steps, ~6–8× schneller)",
-                            info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0, euler/simple & Arbeitsauflösung 1280 für jedes Preset (Prompt, Denoise & LoRA 1 bleiben erhalten).",
-                            value=False,
-                            scale=2,
-                        )
-                    with gr.Row():
-                        qwen_inpaint_unet_in = gr.Dropdown(
-                            label="Qwen Diffusion-Modell",
-                            info="BF16 = feinste Stoff-/Hauttextur (32-GB-GPU). INT8 = halber VRAM-Bedarf (24-GB-GPU).",
-                            choices=initial_qwen_unets,
-                            value=initial_qwen_unets[0],
-                            scale=3,
-                        )
-                        qwen_inpaint_realism_in = gr.Checkbox(
-                            label="Fotorealismus-Boost",
-                            info="Hängt automatisch Foto-Textur/Filmgrain an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
-                            value=True,
-                            scale=2,
-                        )
-                    qwen_inpaint_mask_mode_in = gr.Radio(
-                        choices=[
-                            QWEN_INPAINT_MASK_MODE_PROMPT,
-                            QWEN_INPAINT_MASK_MODE_MANUAL,
-                        ],
-                        value=QWEN_INPAINT_MASK_MODE_PROMPT,
-                        label="Maskierungs-Quelle",
-                        info="Auto-Maske erzeugt die Maske automatisch per Text-Prompt (Florence-2 + SAM2). Manuell nutzt deine Pinsel-Maskierung oder eine hochgeladene Maske.",
-                    )
-                    with gr.Group(visible=True) as qwen_inpaint_auto_mask_group:
-                        with gr.Row():
-                            qwen_inpaint_mask_prompt_in = gr.Textbox(
-                                label="Masken-Prompt (Objekt)",
-                                info="Englische Objektbezeichnung für automatische Segmentierung (z. B. shirt, t-shirt, top, clothing, dress, jeans).",
-                                value=QWEN_INPAINT_DEFAULT_MASK_PROMPT,
-                                placeholder="z. B. shirt, t-shirt, top, clothing, dress, skirt, jeans, underwear",
-                                scale=3,
-                            )
-                            qwen_inpaint_mask_index_in = gr.Textbox(
-                                label="Objekt-Index (optional)",
-                                info="Leer = alle Treffer; z. B. 0 oder 0,1.",
-                                value="",
-                                placeholder="leer = alle",
-                                scale=1,
-                            )
-                            qwen_inpaint_preview_mask_btn = gr.Button(
-                                "Nur Maske testen (Vorschau)",
-                                variant="secondary",
-                                scale=1,
-                            )
-                        qwen_inpaint_auto_image_in = gr.Image(
-                            label="Eingabebild (Auto-Maske per Prompt – kein Pinsel nötig)",
-                            type="pil",
-                            image_mode="RGB",
-                            sources=("upload", "clipboard"),
-                            height=460,
-                        )
-                    with gr.Group(visible=False) as qwen_inpaint_manual_group:
-                        qwen_inpaint_editor_in = gr.ImageEditor(
-                            label="Originalbild + Pinsel-Maskierung (Bereich übermalen)",
-                            type="pil",
-                            image_mode="RGBA",
-                            format="png",
-                            sources=("upload", "clipboard"),
-                            transforms=(),
-                            brush=gr.Brush(
-                                default_size=40,
-                                colors=[
-                                    "rgba(255, 50, 50, 0.65)",
-                                    "rgba(255, 255, 255, 0.75)",
-                                ],
-                                default_color="rgba(255, 50, 50, 0.65)",
-                                color_mode="fixed",
-                            ),
-                            eraser=gr.Eraser(default_size=40),
-                            height=520,
-                        )
-                        with gr.Accordion(
-                            "Optional: Fertige binäre Auto-Maske hochladen (überschreibt Pinsel)",
-                            open=False,
-                        ):
-                            qwen_inpaint_mask_override_in = gr.Image(
-                                label="Binäre Maske (Weiß = Inpaint, Schwarz = Original behalten)",
+                with gr.Row():
+                    with gr.Column(scale=1):
+                        with gr.Column(visible=True) as qwen_panel:
+                            with gr.Row():
+                                qwen_unet_in = gr.Dropdown(
+                                    label="Qwen Diffusion-Modell",
+                                    info="BF16 = feinste Hautporen & Textur (32-GB-GPU). INT8 = halber VRAM-Bedarf, minimal glatter (24-GB-GPU).",
+                                    choices=initial_qwen_unets,
+                                    value=initial_qwen_unets[0],
+                                    scale=3,
+                                )
+                                qwen_realism_in = gr.Checkbox(
+                                    label="Fotorealismus-Boost",
+                                    info="Hängt automatisch Hautporen-/Filmgrain-Begriffe an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
+                                    value=True,
+                                    scale=2,
+                                )
+                                qwen_turbo_in = gr.Checkbox(
+                                    label="Turbo-Modus (8 Steps)",
+                                    info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0 & euler/simple, ohne Prompt oder Denoise zu ändern.",
+                                    value=False,
+                                    scale=2,
+                                )
+                            with gr.Row():
+                                qwen_preset_turbo_btn = gr.Button(
+                                    "Preset: Turbo (8 Steps, CFG 1.0, Omni + 8-Step LoRA)",
+                                    variant="secondary",
+                                )
+                                qwen_preset_turbonu_btn = gr.Button(
+                                    "Preset: turbonu (8 Steps, BF16, 5×, Auto-Prompt)",
+                                    variant="secondary",
+                                )
+                                qwen_preset_quality_btn = gr.Button(
+                                    "Preset: Max-Qualität (26 Steps, CFG 3.5, simple, 1280px, 2×)",
+                                    variant="secondary",
+                                )
+                            qwen_image_in = gr.Image(
+                                label="Eingabebild (<image1> – Edit-Ziel; leer lassen für reines Text-to-Image)",
                                 type="pil",
-                                image_mode="L",
+                                image_mode="RGB",
                                 sources=("upload", "clipboard"),
                             )
-                    qwen_inpaint_prompt_in = gr.Textbox(
-                        label="Inpainting-Prompt (Kleidung / Material / Falten)",
-                        info="Beschreibe den gewünschten Stoff/Look im maskierten Bereich – Original-Falten und Schatten bleiben über Denoise erhalten.",
-                        lines=4,
-                        placeholder=QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-                    )
-                    with gr.Row():
-                        gr.Markdown("### Qwen-Image-2.1 LoRA (/workspace/ComfyUI/models/loras)")
-                        qwen_inpaint_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
-                    with gr.Row():
-                        qwen_inpaint_lora_1_in = gr.Dropdown(
-                            label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
-                            info="Haupt-Adapter für unzensiertes Editing.",
-                            choices=initial_loras,
-                            value="None",
-                            scale=3,
-                        )
-                        qwen_inpaint_strength_1_in = gr.Slider(
-                            label="Stärke 1",
-                            minimum=0.0,
-                            maximum=2.0,
-                            step=0.05,
-                            value=0.0,
-                            scale=2,
-                        )
-                    with gr.Row():
-                        qwen_inpaint_lora_2_in = gr.Dropdown(
-                            label="LoRA 2 (optional, z. B. 8-Step Turbo)",
-                            choices=initial_loras,
-                            value="None",
-                            scale=3,
-                        )
-                        qwen_inpaint_strength_2_in = gr.Slider(
-                            label="Stärke 2",
-                            minimum=0.0,
-                            maximum=2.0,
-                            step=0.05,
-                            value=1.0,
-                            scale=2,
-                        )
-                    qwen_inpaint_denoise_in = gr.Slider(
-                        label="Denoising Strength",
-                        info="0.45–0.65 = leichte Stoff-/Falten-Anpassung; 0.80–0.95 = starkes Durchscheinen / sichtbare Haut; 1.00 = voller Qwen-Edit nur innerhalb der Maske.",
-                        minimum=0.20,
-                        maximum=1.0,
-                        step=0.01,
-                        value=QWEN_INPAINT_DEFAULT_DENOISE,
-                    )
-                    with gr.Row():
-                        qwen_inpaint_mask_blur_in = gr.Slider(
-                            label="Mask Blur (px)",
-                            info="Weicher Übergang (Feathering) zum 100 % unberührten Originalfoto (Standard 18 px).",
-                            minimum=0,
-                            maximum=32,
-                            step=1,
-                            value=QWEN_INPAINT_DEFAULT_MASK_BLUR,
-                        )
-                        qwen_inpaint_mask_grow_in = gr.Slider(
-                            label="Mask Grow (px)",
-                            info="Erweitert die Pinselmaske um N Pixel vor dem Weichzeichnen (Standard 6 px).",
-                            minimum=0,
-                            maximum=24,
-                            step=1,
-                            value=QWEN_INPAINT_DEFAULT_MASK_GROW,
-                        )
-                    qwen_inpaint_grain_in = gr.Slider(
-                        label="Haut-Korn (Grain)",
-                        info="Leichtes Sensor-Korn (ImageAddNoise) nur auf der generierten Fläche vor dem Stitch-Back gegen Plastik-Haut (0.00 = aus/Bypass, 0.03 = Anatomie-Standard).",
-                        minimum=0.0,
-                        maximum=0.15,
-                        step=0.01,
-                        value=QWEN_INPAINT_DEFAULT_GRAIN,
-                    )
-                    with gr.Row():
-                        qwen_inpaint_steps_in = gr.Slider(
-                            label="Steps",
-                            minimum=4,
-                            maximum=50,
-                            step=1,
-                            value=QWEN_DEFAULT_STEPS,
-                        )
-                        qwen_inpaint_cfg_in = gr.Slider(
-                            label="CFG",
-                            minimum=1.0,
-                            maximum=10.0,
-                            step=0.5,
-                            value=QWEN_DEFAULT_CFG,
-                        )
-                        qwen_inpaint_seed_in = gr.Number(
-                            label="Seed (-1 = Zufall)",
-                            value=-1,
-                            precision=0,
-                        )
-                    qwen_inpaint_num_generations_in = gr.Slider(
-                        label="Anzahl Generierungen",
-                        info="Erzeugt N Varianten nacheinander (VRAM-sicher) in der Galerie.",
-                        minimum=1,
-                        maximum=MAX_GENERATIONS,
-                        step=1,
-                        value=1,
-                    )
-                    with gr.Accordion(
-                        "Erweitert (Sampler, CFGNorm, Negativ-Prompt, Auflösung)",
-                        open=False,
-                    ):
-                        with gr.Row():
-                            qwen_inpaint_sampler_in = gr.Dropdown(
-                                label="Sampler",
-                                choices=QWEN_SAMPLER_CHOICES,
-                                value=QWEN_DEFAULT_SAMPLER,
+                            with gr.Accordion(
+                                "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Stapelverarbeitung)",
+                                open=True,
+                            ):
+                                qwen_bulk_images_in = gr.File(
+                                    label="Bulk-Eingabebilder (mehrere Bilder auswählen – überschreibt Einzelbild solange befüllt)",
+                                    file_count="multiple",
+                                    file_types=["image"],
+                                    type="filepath",
+                                )
+                            with gr.Accordion("Optionales Referenzbild (<image2>)", open=False):
+                                qwen_ref_image_in = gr.Image(
+                                    label="Referenzbild (<image2> – z. B. Outfit/Stil, im Prompt als <image2> ansprechen)",
+                                    type="pil",
+                                    image_mode="RGB",
+                                    sources=("upload", "clipboard"),
+                                )
+                            qwen_prompt_in = gr.Textbox(
+                                label="Änderungs-Prompt",
+                                info="Beschreibe gezielt was geändert wird und was gleich bleiben soll (bei 2 Bildern <image1> und <image2> nennen).",
+                                lines=4,
+                                placeholder="z. B. Ändere das Outfit zu ..., behalte Gesicht, Pose, Körperproportionen und Beleuchtung bei (bei 2 Bildern <image1> und <image2> verwenden)",
                             )
-                            qwen_inpaint_scheduler_in = gr.Dropdown(
-                                label="Scheduler",
-                                choices=QWEN_SCHEDULER_CHOICES,
-                                value=QWEN_DEFAULT_SCHEDULER,
+                            with gr.Row():
+                                gr.Markdown("### Qwen-Image-2.1 LoRA (/workspace/ComfyUI/models/loras)")
+                                qwen_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
+                            with gr.Row():
+                                qwen_lora_1_in = gr.Dropdown(
+                                    label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
+                                    info="Haupt-Adapter für unzensiertes Editing & T2I.",
+                                    choices=initial_loras,
+                                    value=default_qwen_lora,
+                                    scale=3,
+                                )
+                                qwen_strength_1_in = gr.Slider(
+                                    label="Stärke 1",
+                                    info="Niedriger (0.7–0.85) = natürlicherer Basis-Fotolook. Höher (1.0+) = stärkere LoRA-Prompttreue, teils glatter.",
+                                    minimum=0.0,
+                                    maximum=2.0,
+                                    step=0.05,
+                                    value=0.80,
+                                    scale=2,
+                                )
+                            with gr.Row():
+                                qwen_lora_2_in = gr.Dropdown(
+                                    label="LoRA 2 (optional, z. B. 8-Step Turbo)",
+                                    info="Zusatz-LoRA (z. B. chatrlabs-omni-turbo-8step-fp32 für 8 Steps bei CFG 1.0).",
+                                    choices=initial_loras,
+                                    value="None",
+                                    scale=3,
+                                )
+                                qwen_strength_2_in = gr.Slider(
+                                    label="Stärke 2",
+                                    info="Einfluss von LoRA 2 (für 8-Step Turbo exakt 1.0 verwenden).",
+                                    minimum=0.0,
+                                    maximum=2.0,
+                                    step=0.05,
+                                    value=1.0,
+                                    scale=2,
+                                )
+                            with gr.Row():
+                                qwen_steps_in = gr.Slider(
+                                    label="Steps",
+                                    info="Mehr Steps (30–40) = feinere Haut-/Stoffdetails, längere Laufzeit. Mit Turbo-LoRA genau 8 Steps.",
+                                    minimum=4,
+                                    maximum=50,
+                                    step=1,
+                                    value=QWEN_DEFAULT_STEPS,
+                                )
+                                qwen_cfg_in = gr.Slider(
+                                    label="CFG",
+                                    info="Prompt-Strenge. 1.0 = schnell/Turbo (Negativ-Prompt aus). 3.0–4.0 = mehr Detail & Negativ-Prompt aktiv. Zu hoch (>5) = künstlich/hart.",
+                                    minimum=1.0,
+                                    maximum=10.0,
+                                    step=0.5,
+                                    value=QWEN_DEFAULT_CFG,
+                                )
+                                qwen_seed_in = gr.Number(
+                                    label="Seed (-1 = Zufall)",
+                                    info="Gleicher Seed + gleiche Regler = identisches Bild zum gezielten Feinjustieren.",
+                                    value=-1,
+                                    precision=0,
+                                )
+                            qwen_denoise_in = gr.Slider(
+                                label="Denoising Strength",
+                                info="1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent des Eingabebilds: 0.35–0.65 erhält Falten, Konturen & Pose stark; 0.70–0.90 stärkere Änderung bei erhaltener Grundstruktur.",
+                                minimum=0.10,
+                                maximum=1.0,
+                                step=0.01,
+                                value=QWEN_DEFAULT_DENOISE,
                             )
-                            qwen_inpaint_cfg_norm_in = gr.Slider(
-                                label="CFGNorm Stärke",
+                            qwen_num_generations_in = gr.Slider(
+                                label="Anzahl Generierungen",
+                                info="Erzeugt N Varianten pro Eingabebild nacheinander (im Bulk-Modus: Bilder × Varianten, VRAM-sicher).",
+                                minimum=1,
+                                maximum=MAX_GENERATIONS,
+                                step=1,
+                                value=1,
+                            )
+                            with gr.Accordion(
+                                "Erweitert (Qwen-Image-2.1: Sampler, CFGNorm, Negativ-Prompt)",
+                                open=False,
+                            ):
+                                with gr.Row():
+                                    qwen_sampler_in = gr.Dropdown(
+                                        label="Sampler",
+                                        info="res_multistep = feinste Hauttextur; euler = schneller & stabiler Standard (auch für Turbo).",
+                                        choices=QWEN_SAMPLER_CHOICES,
+                                        value=QWEN_DEFAULT_SAMPLER,
+                                    )
+                                    qwen_scheduler_in = gr.Dropdown(
+                                        label="Scheduler",
+                                        info="beta = mehr Feindetails am Ende (realistischere Haut); simple = Standard für Turbo.",
+                                        choices=QWEN_SCHEDULER_CHOICES,
+                                        value=QWEN_DEFAULT_SCHEDULER,
+                                    )
+                                    qwen_cfg_norm_in = gr.Slider(
+                                        label="CFGNorm Stärke",
+                                        info="Aktiv ab CFG > 1.0. Verhindert übersättigte/wachsartige Haut bei höherem CFG (1.0 = empfohlen, 0 = aus).",
+                                        minimum=0.0,
+                                        maximum=2.0,
+                                        step=0.05,
+                                        value=QWEN_DEFAULT_CFG_NORM,
+                                    )
+                                qwen_neg_prompt_in = gr.Textbox(
+                                    label="Negativ-Prompt (aktiv ab CFG > 1.0)",
+                                    info="Unterdrückt unerwünschte Artefakte wie Plastik-Haut oder Glanz. Wird bei CFG 1.0 ignoriert.",
+                                    lines=2,
+                                    value=QWEN_REALISM_NEG_DEFAULT,
+                                    placeholder=QWEN_REALISM_NEG_DEFAULT,
+                                )
+                                with gr.Row():
+                                    qwen_resolution_in = gr.Dropdown(
+                                        label="Ziel-Auflösung (Pixelbudget)",
+                                        info="0 = Originalgröße erhalten (schärfste Textur). Höhere Werte = mehr Detail, aber länger & mehr VRAM.",
+                                        choices=[0, 1024, 1280, 1536, 2048],
+                                        value=QWEN_DEFAULT_RESOLUTION,
+                                    )
+                                    qwen_cache_dtype_in = gr.Dropdown(
+                                        label="KV-Cache Präzision",
+                                        info="default = verlustfrei. int8/int4 halbiert/viertelt Cache-VRAM (nur bei knappen 24 GB nötig).",
+                                        choices=["default", "int8", "int4"],
+                                        value="default",
+                                    )
+                            with gr.Row():
+                                qwen_run_btn = gr.Button(
+                                    "Generieren (Qwen-Image-2.1)",
+                                    variant="primary",
+                                    scale=3,
+                                )
+                                qwen_cancel_btn = gr.Button(
+                                    "Sofort abbrechen",
+                                    variant="stop",
+                                    scale=1,
+                                )
+                            qwen_bulk_zip_out = gr.File(
+                                label="Bulk-Download (alle generierten Bilder als ZIP)",
+                                interactive=False,
+                                visible=False,
+                            )
+
+                        with gr.Column(visible=False) as wan_panel:
+                            wan_preset_in = gr.Dropdown(
+                                label="Wan 2.2 LoRA-Preset",
+                                info="Befüllt High-/Low-Noise-LoRAs samt konservativer Start-Stärken (Summe High ≤ 1.3, Summe Low ≤ 1.0, Low-Speed = 0.6).",
+                                choices=WAN_PRESET_CHOICES,
+                                value=initial_wan_preset,
+                                interactive=True,
+                            )
+                            wan_trigger_info_md = gr.Markdown(value=initial_trigger_md)
+                            wan_mode_in = gr.Radio(
+                                choices=[WAN_MODE_LIGHTNING, WAN_MODE_QUALITY],
+                                value=WAN_MODE_LIGHTNING,
+                                label="Wan 2.2 I2V Modus",
+                                info="Lightning (4 Steps, CFG 1.0) = sehr schnell, aber Negativ-Prompt inaktiv & oft übertriebene Proportionen. Qualität (20 Steps, CFG 3.5) = langsamer, aber präzisere Anatomie & Negativ-Prompt aktiv.",
+                            )
+                            wan_image_in = gr.Image(
+                                label="Startbild für Image-to-Video",
+                                type="pil",
+                                image_mode="RGB",
+                                sources=("upload", "clipboard"),
+                            )
+                            wan_prompt_in = gr.Textbox(
+                                label="Bewegungs- & Kamera-Prompt",
+                                info="Beschreibe ruhige, konkrete Bewegung + Kamerafahrt. Für natürliche Proportionen keine verstärkenden Größen-Wörter nutzen.",
+                                lines=4,
+                                placeholder="z. B. Subtle natural breathing, gentle head turn toward the camera, soft hair movement in a light breeze, slow cinematic dolly-in, natural realistic body proportions",
+                            )
+                            with gr.Row():
+                                wan_duration_in = gr.Slider(
+                                    label="Videodauer (Sekunden @ 16 FPS)",
+                                    info="Längere Clips (4–5 s) brauchen linear mehr Rechenzeit & VRAM; kürzere Clips (2.5–3.5 s) bleiben konsistenter zum Startbild.",
+                                    minimum=2.0,
+                                    maximum=5.0,
+                                    step=0.5,
+                                    value=5.0,
+                                )
+                                wan_resolution_in = gr.Dropdown(
+                                    label="Video-Auflösung",
+                                    info="Auto 480p = schnell & stabil (~60–90 s). Auto 720p = deutlich schärfer, aber ca. 2.5–3× längere Laufzeit.",
+                                    choices=WAN_RES_CHOICES,
+                                    value=WAN_RES_AUTO_480P,
+                                )
+                                wan_seed_in = gr.Number(
+                                    label="Seed (-1 = Zufall)",
+                                    info="Fester Seed wiederholt dieselbe Bewegung/Kamera für gezielte Prompt- oder Shift-Tests.",
+                                    value=-1,
+                                    precision=0,
+                                )
+                            with gr.Accordion(
+                                "Wan 2.2 LoRAs (High-Noise & Low-Noise + Speed-LoRA)",
+                                open=True,
+                            ):
+                                with gr.Row():
+                                    wan_lightning_low_strength_in = gr.Slider(
+                                        label="LightX2V Speed-LoRA Stärke (Low-Noise-Pfad)",
+                                        info="Standard 0.60 statt 1.0, damit feine Hauttextur im Low-Noise-Pass nicht plattgebügelt wird (nur im Lightning-Modus aktiv).",
+                                        minimum=0.0,
+                                        maximum=1.5,
+                                        step=0.05,
+                                        value=init_low_speed,
+                                        scale=3,
+                                    )
+                                    wan_refresh_btn = gr.Button(
+                                        "Wan-LoRAs aktualisieren",
+                                        scale=1,
+                                    )
+                                gr.Markdown(
+                                    "#### High-Noise LoRAs (`wan22/high/`, erste Steps: Bewegung/Physik/Anatomie — Summe ≤ 1.3)"
+                                )
+                                with gr.Row():
+                                    wan_lora_high_1_in = gr.Dropdown(
+                                        label="High LoRA 1",
+                                        choices=initial_wan_high_loras,
+                                        value=init_h_slots[0][0],
+                                        scale=3,
+                                    )
+                                    wan_strength_high_1_in = gr.Slider(
+                                        label="Stärke H1",
+                                        minimum=0.0,
+                                        maximum=1.5,
+                                        step=0.05,
+                                        value=init_h_slots[0][1],
+                                        scale=2,
+                                    )
+                                with gr.Row():
+                                    wan_lora_high_2_in = gr.Dropdown(
+                                        label="High LoRA 2",
+                                        choices=initial_wan_high_loras,
+                                        value=init_h_slots[1][0],
+                                        scale=3,
+                                    )
+                                    wan_strength_high_2_in = gr.Slider(
+                                        label="Stärke H2",
+                                        minimum=0.0,
+                                        maximum=1.5,
+                                        step=0.05,
+                                        value=init_h_slots[1][1],
+                                        scale=2,
+                                    )
+                                with gr.Row():
+                                    wan_lora_high_3_in = gr.Dropdown(
+                                        label="High LoRA 3",
+                                        choices=initial_wan_high_loras,
+                                        value=init_h_slots[2][0],
+                                        scale=3,
+                                    )
+                                    wan_strength_high_3_in = gr.Slider(
+                                        label="Stärke H3",
+                                        minimum=0.0,
+                                        maximum=1.5,
+                                        step=0.05,
+                                        value=init_h_slots[2][1],
+                                        scale=2,
+                                    )
+                                gr.Markdown(
+                                    "#### Low-Noise LoRAs (`wan22/low/`, letzte Steps: Hauttextur/Feindetails — Summe ≤ 1.0)"
+                                )
+                                with gr.Row():
+                                    wan_lora_low_1_in = gr.Dropdown(
+                                        label="Low LoRA 1",
+                                        choices=initial_wan_low_loras,
+                                        value=init_l_slots[0][0],
+                                        scale=3,
+                                    )
+                                    wan_strength_low_1_in = gr.Slider(
+                                        label="Stärke L1",
+                                        minimum=0.0,
+                                        maximum=1.5,
+                                        step=0.05,
+                                        value=init_l_slots[0][1],
+                                        scale=2,
+                                    )
+                                with gr.Row():
+                                    wan_lora_low_2_in = gr.Dropdown(
+                                        label="Low LoRA 2",
+                                        choices=initial_wan_low_loras,
+                                        value=init_l_slots[1][0],
+                                        scale=3,
+                                    )
+                                    wan_strength_low_2_in = gr.Slider(
+                                        label="Stärke L2",
+                                        minimum=0.0,
+                                        maximum=1.5,
+                                        step=0.05,
+                                        value=init_l_slots[1][1],
+                                        scale=2,
+                                    )
+                                with gr.Row():
+                                    wan_lora_low_3_in = gr.Dropdown(
+                                        label="Low LoRA 3",
+                                        choices=initial_wan_low_loras,
+                                        value=init_l_slots[2][0],
+                                        scale=3,
+                                    )
+                                    wan_strength_low_3_in = gr.Slider(
+                                        label="Stärke L3",
+                                        minimum=0.0,
+                                        maximum=1.5,
+                                        step=0.05,
+                                        value=init_l_slots[2][1],
+                                        scale=2,
+                                    )
+                            with gr.Accordion(
+                                "Erweitert (Wan 2.2: Negativ-Prompt, Shift)",
+                                open=False,
+                            ):
+                                wan_neg_prompt_in = gr.Textbox(
+                                    label="Negativ-Prompt (nur im 20-Step-Qualitätsmodus aktiv)",
+                                    info="Unterdrückt verzerrte Hände, übergroße Anatomie und Unschärfe (im 4-Step-Lightning-Modus bei CFG 1.0 wirkungslos).",
+                                    lines=2,
+                                    value=WAN_DEFAULT_NEG,
+                                )
+                                wan_shift_in = gr.Slider(
+                                    label="ModelSamplingSD3 Shift",
+                                    info="Niedriger (3.0–3.5) = bleibt enger an Startbild-Form & Proportionen, ruhigere Bewegung. Höher (5.0–8.0) = stärkere Bewegung, aber mehr Risiko für Form-/Größendrift.",
+                                    minimum=1.0,
+                                    maximum=12.0,
+                                    step=0.5,
+                                    value=WAN_DEFAULT_SHIFT,
+                                )
+                            with gr.Row():
+                                wan_run_btn = gr.Button(
+                                    "Video generieren (Wan 2.2 I2V 14B)",
+                                    variant="primary",
+                                    scale=3,
+                                )
+                                wan_cancel_btn = gr.Button(
+                                    "Sofort abbrechen",
+                                    variant="stop",
+                                    scale=1,
+                                )
+
+                        with gr.Column(visible=False) as qwen_inpaint_panel:
+                            with gr.Row():
+                                qwen_inpaint_preset_in = gr.Dropdown(
+                                    label="Kontur-Inpaint-Preset",
+                                    info="Befüllt Regler (Denoise, Mask Blur/Grow, Omni-LoRA, Haut-Korn) und das Haupt-Prompt-Feld direkt per Auswahl – danach bleibt alles frei editierbar.",
+                                    choices=QWEN_INPAINT_PRESET_CHOICES,
+                                    value=QWEN_INPAINT_PRESET_CLOTHES,
+                                    interactive=True,
+                                    scale=3,
+                                )
+                                qwen_inpaint_turbo_in = gr.Checkbox(
+                                    label="Turbo-Modus (8 Steps, ~6–8× schneller)",
+                                    info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0, euler/simple & Arbeitsauflösung 1280 für jedes Preset (Prompt, Denoise & LoRA 1 bleiben erhalten).",
+                                    value=False,
+                                    scale=2,
+                                )
+                            with gr.Row():
+                                qwen_inpaint_unet_in = gr.Dropdown(
+                                    label="Qwen Diffusion-Modell",
+                                    info="BF16 = feinste Stoff-/Hauttextur (32-GB-GPU). INT8 = halber VRAM-Bedarf (24-GB-GPU).",
+                                    choices=initial_qwen_unets,
+                                    value=initial_qwen_unets[0],
+                                    scale=3,
+                                )
+                                qwen_inpaint_realism_in = gr.Checkbox(
+                                    label="Fotorealismus-Boost",
+                                    info="Hängt automatisch Foto-Textur/Filmgrain an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
+                                    value=True,
+                                    scale=2,
+                                )
+                            qwen_inpaint_mask_mode_in = gr.Radio(
+                                choices=[
+                                    QWEN_INPAINT_MASK_MODE_PROMPT,
+                                    QWEN_INPAINT_MASK_MODE_MANUAL,
+                                ],
+                                value=QWEN_INPAINT_MASK_MODE_PROMPT,
+                                label="Maskierungs-Quelle",
+                                info="Auto-Maske erzeugt die Maske automatisch per Text-Prompt (Florence-2 + SAM2). Manuell nutzt deine Pinsel-Maskierung oder eine hochgeladene Maske.",
+                            )
+                            with gr.Group(visible=True) as qwen_inpaint_auto_mask_group:
+                                with gr.Row():
+                                    qwen_inpaint_mask_prompt_in = gr.Textbox(
+                                        label="Masken-Prompt (Objekt)",
+                                        info="Englische Objektbezeichnung für automatische Segmentierung (z. B. shirt, t-shirt, top, clothing, dress, jeans).",
+                                        value=QWEN_INPAINT_DEFAULT_MASK_PROMPT,
+                                        placeholder="z. B. shirt, t-shirt, top, clothing, dress, skirt, jeans, underwear",
+                                        scale=3,
+                                    )
+                                    qwen_inpaint_mask_index_in = gr.Textbox(
+                                        label="Objekt-Index (optional)",
+                                        info="Leer = alle Treffer; z. B. 0 oder 0,1.",
+                                        value="",
+                                        placeholder="leer = alle",
+                                        scale=1,
+                                    )
+                                    qwen_inpaint_preview_mask_btn = gr.Button(
+                                        "Nur Maske testen (Vorschau)",
+                                        variant="secondary",
+                                        scale=1,
+                                    )
+                                qwen_inpaint_auto_image_in = gr.Image(
+                                    label="Eingabebild (Auto-Maske per Prompt – kein Pinsel nötig)",
+                                    type="pil",
+                                    image_mode="RGB",
+                                    sources=("upload", "clipboard"),
+                                    height=460,
+                                )
+                            with gr.Group(visible=False) as qwen_inpaint_manual_group:
+                                qwen_inpaint_editor_in = gr.ImageEditor(
+                                    label="Originalbild + Pinsel-Maskierung (Bereich übermalen)",
+                                    type="pil",
+                                    image_mode="RGBA",
+                                    format="png",
+                                    sources=("upload", "clipboard"),
+                                    transforms=(),
+                                    brush=gr.Brush(
+                                        default_size=40,
+                                        colors=[
+                                            "rgba(255, 50, 50, 0.65)",
+                                            "rgba(255, 255, 255, 0.75)",
+                                        ],
+                                        default_color="rgba(255, 50, 50, 0.65)",
+                                        color_mode="fixed",
+                                    ),
+                                    eraser=gr.Eraser(default_size=40),
+                                    height=520,
+                                )
+                                with gr.Accordion(
+                                    "Optional: Fertige binäre Auto-Maske hochladen (überschreibt Pinsel)",
+                                    open=False,
+                                ):
+                                    qwen_inpaint_mask_override_in = gr.Image(
+                                        label="Binäre Maske (Weiß = Inpaint, Schwarz = Original behalten)",
+                                        type="pil",
+                                        image_mode="L",
+                                        sources=("upload", "clipboard"),
+                                    )
+                            qwen_inpaint_prompt_in = gr.Textbox(
+                                label="Inpainting-Prompt (Kleidung / Material / Falten)",
+                                info="Beschreibe den gewünschten Stoff/Look im maskierten Bereich – Original-Falten und Schatten bleiben über Denoise erhalten.",
+                                lines=4,
+                                placeholder=QWEN_INPAINT_CLOTHES_PLACEHOLDER,
+                            )
+                            with gr.Row():
+                                gr.Markdown("### Qwen-Image-2.1 LoRA (/workspace/ComfyUI/models/loras)")
+                                qwen_inpaint_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
+                            with gr.Row():
+                                qwen_inpaint_lora_1_in = gr.Dropdown(
+                                    label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
+                                    info="Haupt-Adapter für unzensiertes Editing.",
+                                    choices=initial_loras,
+                                    value="None",
+                                    scale=3,
+                                )
+                                qwen_inpaint_strength_1_in = gr.Slider(
+                                    label="Stärke 1",
+                                    minimum=0.0,
+                                    maximum=2.0,
+                                    step=0.05,
+                                    value=0.0,
+                                    scale=2,
+                                )
+                            with gr.Row():
+                                qwen_inpaint_lora_2_in = gr.Dropdown(
+                                    label="LoRA 2 (optional, z. B. 8-Step Turbo)",
+                                    choices=initial_loras,
+                                    value="None",
+                                    scale=3,
+                                )
+                                qwen_inpaint_strength_2_in = gr.Slider(
+                                    label="Stärke 2",
+                                    minimum=0.0,
+                                    maximum=2.0,
+                                    step=0.05,
+                                    value=1.0,
+                                    scale=2,
+                                )
+                            qwen_inpaint_denoise_in = gr.Slider(
+                                label="Denoising Strength",
+                                info="0.45–0.65 = leichte Stoff-/Falten-Anpassung; 0.80–0.95 = starkes Durchscheinen / sichtbare Haut; 1.00 = voller Qwen-Edit nur innerhalb der Maske.",
+                                minimum=0.20,
+                                maximum=1.0,
+                                step=0.01,
+                                value=QWEN_INPAINT_DEFAULT_DENOISE,
+                            )
+                            with gr.Row():
+                                qwen_inpaint_mask_blur_in = gr.Slider(
+                                    label="Mask Blur (px)",
+                                    info="Weicher Übergang (Feathering) zum 100 % unberührten Originalfoto (Standard 18 px).",
+                                    minimum=0,
+                                    maximum=32,
+                                    step=1,
+                                    value=QWEN_INPAINT_DEFAULT_MASK_BLUR,
+                                )
+                                qwen_inpaint_mask_grow_in = gr.Slider(
+                                    label="Mask Grow (px)",
+                                    info="Erweitert die Pinselmaske um N Pixel vor dem Weichzeichnen (Standard 6 px).",
+                                    minimum=0,
+                                    maximum=24,
+                                    step=1,
+                                    value=QWEN_INPAINT_DEFAULT_MASK_GROW,
+                                )
+                            qwen_inpaint_grain_in = gr.Slider(
+                                label="Haut-Korn (Grain)",
+                                info="Leichtes Sensor-Korn (ImageAddNoise) nur auf der generierten Fläche vor dem Stitch-Back gegen Plastik-Haut (0.00 = aus/Bypass, 0.03 = Anatomie-Standard).",
                                 minimum=0.0,
-                                maximum=2.0,
-                                step=0.05,
-                                value=QWEN_DEFAULT_CFG_NORM,
+                                maximum=0.15,
+                                step=0.01,
+                                value=QWEN_INPAINT_DEFAULT_GRAIN,
                             )
-                        qwen_inpaint_neg_prompt_in = gr.Textbox(
-                            label="Negativ-Prompt (aktiv ab CFG > 1.0)",
-                            lines=2,
-                            value=QWEN_REALISM_NEG_DEFAULT,
-                            placeholder=QWEN_REALISM_NEG_DEFAULT,
+                            with gr.Row():
+                                qwen_inpaint_steps_in = gr.Slider(
+                                    label="Steps",
+                                    minimum=4,
+                                    maximum=50,
+                                    step=1,
+                                    value=QWEN_DEFAULT_STEPS,
+                                )
+                                qwen_inpaint_cfg_in = gr.Slider(
+                                    label="CFG",
+                                    minimum=1.0,
+                                    maximum=10.0,
+                                    step=0.5,
+                                    value=QWEN_DEFAULT_CFG,
+                                )
+                                qwen_inpaint_seed_in = gr.Number(
+                                    label="Seed (-1 = Zufall)",
+                                    value=-1,
+                                    precision=0,
+                                )
+                            qwen_inpaint_num_generations_in = gr.Slider(
+                                label="Anzahl Generierungen",
+                                info="Erzeugt N Varianten nacheinander (VRAM-sicher) in der Galerie.",
+                                minimum=1,
+                                maximum=MAX_GENERATIONS,
+                                step=1,
+                                value=1,
+                            )
+                            with gr.Accordion(
+                                "Erweitert (Sampler, CFGNorm, Negativ-Prompt, Auflösung)",
+                                open=False,
+                            ):
+                                with gr.Row():
+                                    qwen_inpaint_sampler_in = gr.Dropdown(
+                                        label="Sampler",
+                                        choices=QWEN_SAMPLER_CHOICES,
+                                        value=QWEN_DEFAULT_SAMPLER,
+                                    )
+                                    qwen_inpaint_scheduler_in = gr.Dropdown(
+                                        label="Scheduler",
+                                        choices=QWEN_SCHEDULER_CHOICES,
+                                        value=QWEN_DEFAULT_SCHEDULER,
+                                    )
+                                    qwen_inpaint_cfg_norm_in = gr.Slider(
+                                        label="CFGNorm Stärke",
+                                        minimum=0.0,
+                                        maximum=2.0,
+                                        step=0.05,
+                                        value=QWEN_DEFAULT_CFG_NORM,
+                                    )
+                                qwen_inpaint_neg_prompt_in = gr.Textbox(
+                                    label="Negativ-Prompt (aktiv ab CFG > 1.0)",
+                                    lines=2,
+                                    value=QWEN_REALISM_NEG_DEFAULT,
+                                    placeholder=QWEN_REALISM_NEG_DEFAULT,
+                                )
+                                with gr.Row():
+                                    qwen_inpaint_resolution_in = gr.Dropdown(
+                                        label="Arbeits-Auflösung (Pixelbudget)",
+                                        info="0 = Originalgröße (auf 32er-Vielfaches gerundet). Stitch-Back skaliert immer exakt auf Originalgröße.",
+                                        choices=[0, 1024, 1280, 1536, 2048],
+                                        value=QWEN_DEFAULT_RESOLUTION,
+                                    )
+                                    qwen_inpaint_cache_dtype_in = gr.Dropdown(
+                                        label="KV-Cache Präzision",
+                                        choices=["default", "int8", "int4"],
+                                        value="default",
+                                    )
+                            with gr.Row():
+                                qwen_inpaint_run_btn = gr.Button(
+                                    "Inpaint generieren (Kontur & Falten)",
+                                    variant="primary",
+                                    scale=3,
+                                )
+                                qwen_inpaint_cancel_btn = gr.Button(
+                                    "Sofort abbrechen",
+                                    variant="stop",
+                                    scale=1,
+                                )
+
+                    with gr.Column(scale=1):
+                        latest_result_out = gr.Image(
+                            label="Aktuelles Ergebnis (Direktansicht / Download)",
+                            type="pil",
+                            format="png",
+                            interactive=False,
+                            height=520,
+                            visible=True,
                         )
-                        with gr.Row():
-                            qwen_inpaint_resolution_in = gr.Dropdown(
-                                label="Arbeits-Auflösung (Pixelbudget)",
-                                info="0 = Originalgröße (auf 32er-Vielfaches gerundet). Stitch-Back skaliert immer exakt auf Originalgröße.",
-                                choices=[0, 1024, 1280, 1536, 2048],
-                                value=QWEN_DEFAULT_RESOLUTION,
-                            )
-                            qwen_inpaint_cache_dtype_in = gr.Dropdown(
-                                label="KV-Cache Präzision",
-                                choices=["default", "int8", "int4"],
-                                value="default",
-                            )
-                    with gr.Row():
-                        qwen_inpaint_run_btn = gr.Button(
-                            "Inpaint generieren (Kontur & Falten)",
-                            variant="primary",
-                            scale=3,
+                        result_out = gr.Gallery(
+                            label="Ergebnis-Galerie (alle Varianten)",
+                            columns=2,
+                            object_fit="contain",
+                            allow_preview=True,
+                            height=300,
+                            visible=True,
                         )
-                        qwen_inpaint_cancel_btn = gr.Button(
-                            "Sofort abbrechen",
-                            variant="stop",
-                            scale=1,
+                        qwen_inpaint_mask_preview_out = gr.Image(
+                            label="Masken-Vorschau (Kontur-Inpaint)",
+                            type="pil",
+                            format="png",
+                            interactive=False,
+                            height=240,
+                            visible=False,
+                        )
+                        send_to_wan_btn = gr.Button(
+                            "Letztes Qwen-Bild → Wan 2.2 I2V übernehmen",
+                            variant="secondary",
+                            visible=True,
+                        )
+                        video_out = gr.Video(
+                            label="Generiertes Video (Wan 2.2 I2V 14B – H.264 MP4)",
+                            height=560,
+                            visible=False,
+                        )
+                        progress_html_out = gr.HTML(
+                            value=render_progress_html(
+                                "Bereit",
+                                "Wähle ein Modell und starte eine Generierung.",
+                                percent=0.0,
+                                state="idle",
+                            )
+                        )
+                        status_out = gr.Textbox(
+                            label="Status / Fehler",
+                            lines=6,
+                            interactive=False,
                         )
 
-            with gr.Column(scale=1):
-                latest_result_out = gr.Image(
-                    label="Aktuelles Ergebnis (Direktansicht / Download)",
-                    type="pil",
-                    format="png",
-                    interactive=False,
-                    height=520,
-                    visible=True,
-                )
-                result_out = gr.Gallery(
-                    label="Ergebnis-Galerie (alle Varianten)",
-                    columns=2,
-                    object_fit="contain",
-                    allow_preview=True,
-                    height=300,
-                    visible=True,
-                )
-                qwen_inpaint_mask_preview_out = gr.Image(
-                    label="Masken-Vorschau (Kontur-Inpaint)",
-                    type="pil",
-                    format="png",
-                    interactive=False,
-                    height=240,
-                    visible=False,
-                )
-                send_to_wan_btn = gr.Button(
-                    "Letztes Qwen-Bild → Wan 2.2 I2V übernehmen",
-                    variant="secondary",
-                    visible=True,
-                )
-                video_out = gr.Video(
-                    label="Generiertes Video (Wan 2.2 I2V 14B – H.264 MP4)",
-                    height=560,
-                    visible=False,
-                )
-                progress_html_out = gr.HTML(
-                    value=render_progress_html(
-                        "Bereit",
-                        "Wähle ein Modell und starte eine Generierung.",
-                        percent=0.0,
-                        state="idle",
+            with gr.Tab("Output-Viewer (Live)"):
+                viewer_paths_state = gr.State(value=[])
+                viewer_sig_state = gr.State(value="")
+                viewer_timer = gr.Timer(value=5.0, active=True)
+
+                with gr.Row():
+                    viewer_filter_in = gr.Textbox(
+                        label="Filter (Dateiname / Unterordner)",
+                        placeholder="z. B. qwen21_edit, contour, 00012 (leer = alle)",
+                        value="",
+                        scale=3,
                     )
+                    viewer_limit_in = gr.Dropdown(
+                        label="Anzeige-Limit",
+                        choices=VIEWER_LIMIT_CHOICES,
+                        value=50,
+                        scale=1,
+                    )
+                    viewer_autorefresh_in = gr.Checkbox(
+                        label="Live Auto-Refresh (alle 5 s)",
+                        value=True,
+                        scale=2,
+                    )
+                    viewer_refresh_btn = gr.Button(
+                        "Jetzt aktualisieren",
+                        variant="secondary",
+                        scale=1,
+                    )
+
+                viewer_info_md = gr.Markdown(
+                    value=f"**Ordner:** `{OUTPUT_DIR}` — lädt..."
                 )
-                status_out = gr.Textbox(
-                    label="Status / Fehler",
-                    lines=6,
-                    interactive=False,
-                )
+
+                with gr.Row():
+                    with gr.Column(scale=3):
+                        viewer_gallery_out = gr.Gallery(
+                            label="Live-Ordner /workspace/output (neueste zuerst – Klick für Großansicht)",
+                            columns=4,
+                            rows=3,
+                            object_fit="contain",
+                            allow_preview=True,
+                            height=620,
+                        )
+                    with gr.Column(scale=2):
+                        viewer_selected_img_out = gr.Image(
+                            label="Großansicht / Direkt-Download (ausgewähltes Bild)",
+                            type="filepath",
+                            interactive=False,
+                            height=520,
+                        )
+                        viewer_selected_meta_md = gr.Markdown(
+                            value="*Klicke links ein Bild an, um Großansicht, Auflösung & Dateigröße anzuzeigen.*"
+                        )
+                        viewer_zip_btn = gr.Button(
+                            "Angezeigte Bilder als ZIP packen",
+                            variant="secondary",
+                        )
+                        viewer_zip_out = gr.File(
+                            label="ZIP-Download (Output-Viewer)",
+                            interactive=False,
+                            visible=False,
+                        )
+
+                with gr.Accordion("Videos im Output-Ordner (.mp4 / .webm)", open=False):
+                    viewer_video_select = gr.Dropdown(
+                        label="Gespeichertes Video auswählen",
+                        choices=[],
+                        value=None,
+                    )
+                    viewer_video_out = gr.Video(
+                        label="Video-Vorschau",
+                        height=420,
+                    )
 
         model_select.change(
             fn=on_model_change,
@@ -5050,9 +5365,81 @@ def build_ui() -> gr.Blocks:
             queue=False,
         )
 
+        viewer_outputs = [
+            viewer_gallery_out,
+            viewer_paths_state,
+            viewer_info_md,
+            viewer_video_select,
+            viewer_sig_state,
+        ]
+        viewer_inputs = [
+            viewer_filter_in,
+            viewer_limit_in,
+            viewer_sig_state,
+            viewer_video_select,
+        ]
+        demo.load(
+            fn=on_viewer_manual_refresh,
+            inputs=viewer_inputs,
+            outputs=viewer_outputs,
+            queue=False,
+        )
+        viewer_timer.tick(
+            fn=on_viewer_timer_tick,
+            inputs=viewer_inputs,
+            outputs=viewer_outputs,
+            queue=False,
+        )
+        viewer_refresh_btn.click(
+            fn=on_viewer_manual_refresh,
+            inputs=viewer_inputs,
+            outputs=viewer_outputs,
+            queue=False,
+        )
+        viewer_filter_in.submit(
+            fn=on_viewer_manual_refresh,
+            inputs=viewer_inputs,
+            outputs=viewer_outputs,
+            queue=False,
+        )
+        viewer_limit_in.change(
+            fn=on_viewer_manual_refresh,
+            inputs=viewer_inputs,
+            outputs=viewer_outputs,
+            queue=False,
+        )
+        viewer_autorefresh_in.change(
+            fn=on_toggle_viewer_autorefresh,
+            inputs=[viewer_autorefresh_in],
+            outputs=[viewer_timer],
+            queue=False,
+        )
+        viewer_gallery_out.select(
+            fn=on_select_output_image,
+            inputs=[viewer_paths_state],
+            outputs=[viewer_selected_img_out, viewer_selected_meta_md],
+            queue=False,
+        )
+        viewer_video_select.change(
+            fn=on_select_output_video,
+            inputs=[viewer_video_select],
+            outputs=[viewer_video_out],
+            queue=False,
+        )
+        viewer_zip_btn.click(
+            fn=build_viewer_zip,
+            inputs=[viewer_paths_state],
+            outputs=[viewer_zip_out, viewer_selected_meta_md],
+            queue=False,
+        )
+
     return demo
 
 
 if __name__ == "__main__":
     app = build_ui()
-    app.launch(server_name=GRADIO_HOST, server_port=GRADIO_PORT)
+    app.launch(
+        server_name=GRADIO_HOST,
+        server_port=GRADIO_PORT,
+        allowed_paths=[str(OUTPUT_DIR)],
+    )
