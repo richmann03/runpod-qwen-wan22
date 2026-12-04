@@ -97,6 +97,40 @@ is_pid_matching() {
   fi
 }
 
+# 0. Guard against upstream ComfyUI HostFrames uint8/float32 mismatch when aimdo mmap fallback splits frames/alphas
+"${VENV_PY}" - <<'PY'
+import os, pathlib, py_compile
+
+target = pathlib.Path("/opt/ComfyUI/comfy_api/latest/_input_impl/video_types.py")
+if target.is_file():
+    text = target.read_text(encoding="utf-8")
+    old = (
+        "    def append(self, frame: np.ndarray) -> None:\n"
+        "        self.shape = self.shape or frame.shape\n"
+        "        address = self.hostbuf.extend(frame.nbytes, reallocate=self.count == 0, register=False)\n"
+        "        row = (ctypes.c_uint8 * frame.nbytes).from_address(address)\n"
+        "        np.copyto(np.frombuffer(row, dtype=np.float32).reshape(self.shape), frame)\n"
+        "        self.count += 1"
+    )
+    new = (
+        "    def append(self, frame: np.ndarray) -> None:\n"
+        "        if frame.dtype == np.uint8:\n"
+        "            frame = np.divide(frame, 255.0, dtype=np.float32)\n"
+        "        elif frame.dtype != np.float32:\n"
+        "            frame = frame.astype(np.float32, copy=False)\n"
+        "        self.shape = self.shape or frame.shape\n"
+        "        address = self.hostbuf.extend(frame.nbytes, reallocate=self.count == 0, register=False)\n"
+        "        row = (ctypes.c_uint8 * frame.nbytes).from_address(address)\n"
+        "        np.copyto(np.frombuffer(row, dtype=np.float32).reshape(self.shape), frame)\n"
+        "        self.count += 1"
+    )
+    if old in text:
+        part = target.with_suffix(".py.part")
+        part.write_text(text.replace(old, new, 1), encoding="utf-8")
+        py_compile.compile(str(part), doraise=True)
+        os.replace(part, target)
+PY
+
 # 1. Start ComfyUI on port 8188
 COMFY_PID_FILE="${LOGS_DIR}/comfyui.pid"
 COMFY_LOG="${LOGS_DIR}/comfyui.log"
