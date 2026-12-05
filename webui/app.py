@@ -2647,10 +2647,6 @@ def run_qwen_edit(
                 mask_rgb, f"qwen_mask_{run_tag}.png"
             )
 
-        object_info = fetch_object_info()
-        if is_prompt_inpaint:
-            _ensure_florence_sam2_available(object_info)
-
         used_seeds: list[int] = []
         completed_durations: list[float] = []
         last_prompt_id = ""
@@ -2675,6 +2671,10 @@ def run_qwen_edit(
                 uploaded_image_name = upload_pil_image_to_comfyui(
                     rgb_img, f"qwen_input_{run_tag}.png"
                 )
+
+            object_info = fetch_object_info()
+            if is_prompt_inpaint:
+                _ensure_florence_sam2_available(object_info)
 
             if uploaded_image_name and req_denoise < 0.99:
                 denoise_label = f"{req_denoise:.2f} (Img2Img)"
@@ -4281,6 +4281,7 @@ def build_ui() -> gr.Blocks:
                         label="Gespeichertes Video auswählen",
                         choices=[],
                         value=None,
+                        allow_custom_value=True,
                     )
                     viewer_video_out = gr.Video(
                         label="Video-Vorschau",
