@@ -157,8 +157,70 @@ QWEN_MODE_CHOICES = [
 QWEN_DEFAULT_MASK_PROMPT = "clothing"
 QWEN_DEFAULT_MASK_BLUR = 16
 QWEN_DEFAULT_MASK_GROW = 8
+QWEN_EDITOR_MAX_SIDE = 1024
 QWEN_FLORENCE_MODEL = "microsoft/Florence-2-large"
 QWEN_SAM2_MODEL = "sam2.1_hiera_base_plus.safetensors"
+
+HELP_GUIDE_MD = """## Hilfe & Anleitung
+
+### Schnellstart (6 Schritte)
+1. **Modell & Modus wählen:** Oben zwischen **Qwen-Image-2.1** (Bilder bearbeiten/erzeugen) und **Wan 2.2 I2V 14B** (Bild → Video) wählen. Bei Qwen darunter den Modus festlegen.
+2. **Bild(er) hochladen:** Eingabebild (`<image1>`) hochladen. Im **Standard**-Modus kann das Feld für reines Text-zu-Bild auch leer bleiben.
+3. **Maske festlegen (nur bei Inpainting):** Entweder per Text-Begriff (**Inpainting per Prompt**) oder per rotem Pinsel (**Manuelles Inpainting**).
+4. **Prompt schreiben:** Beschreibe genau, was geändert werden und was unverändert bleiben soll.
+5. **Preset wählen (optional):** Wähle eines der 5 Schnell-Presets (oder passe Regler selbst an).
+6. **Generieren:** Auf **▶ Generieren** klicken – rechts erscheinen Ergebnis, Galerie und Fortschritt.
+
+---
+
+### Die drei Qwen-Modi
+- **Standard (Vollbild-Edit / T2I):** Bearbeitet das gesamte Bild gemäß Prompt (oder erzeugt ohne Eingabebild ein neues Bild per Text-to-Image). Unterstützt Bulk-Stapelverarbeitung und `<image2>`-Referenzbild.
+- **Inpainting per Prompt (Auto-Maske: Florence-2 + SAM2):** Erkennt das gewünschte Objekt automatisch über einen englischen Begriff (z. B. `clothing`, `shirt`, `dress`) und ändert **nur** diesen Bereich; alles außerhalb der Maske bleibt 100 % vom Original erhalten. Unterstützt ebenfalls den Bulk-Modus.
+- **Manuelles Inpainting (Pinsel / Masken-Upload):** Das oben hochgeladene Bild wird automatisch verkleinert (max. 1024 px) in den Masken-Editor geladen. Übermale dort mit dem roten Pinsel den gewünschten Bereich (oder lade im Accordion eine fertige Schwarz/Weiß-Maske hoch). Beim Generieren wird automatisch das Original in **voller Auflösung** verwendet und nur der maskierte Bereich zurückgestitcht.
+
+---
+
+### Jeder Knopf erklärt
+
+| Knopf | Wo | Was er macht |
+| --- | --- | --- |
+| **Sofort stoppen (ComfyUI)** | Kopfleiste (oben rechts) | Bricht jede laufende Generierung sofort im aktuellen Step ab (`/interrupt`) und leert die ComfyUI-Warteschlange. Bereits fertige Bilder einer Serie bleiben erhalten. |
+| **VRAM / RAM jetzt leeren (/free)** | Kopfleiste (oben rechts) | Entlädt alle geladenen Modelle aus dem GPU-VRAM und System-RAM. Hilfreich bei Speicherproblemen; beim nächsten Lauf werden die Modelle frisch geladen (dauert etwas länger). |
+| **Turbo** | Qwen → ⑤ Preset | Stellt 8 Steps, CFG 1.0, Omni-LoRA 1.0 + 8-Step-Turbo-LoRA 1.0, `euler`/`simple`, Fotorealismus-Boost an und Originalauflösung ein. **Behält deinen Prompt bei.** |
+| **turbonu** | Qwen → ⑤ Preset | Wie Turbo auf BF16 in Originalauflösung mit 5 Varianten pro Bild und vorbelegtem `<image1>`-Prompt. |
+| **Max-Qualität** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 3.5, CFGNorm 1.0, Omni-LoRA 0.80, `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + vorbelegter Prompt. |
+| **nacktscanner** | Qwen → ⑤ Preset | BF16, 8 Steps, CFG 1.0, Omni + Turbo-LoRA 1.0, `euler`/`simple`, 1280 px, Fotorealismus-Boost an, 2 Varianten + Semi-Sheer-Prompt. |
+| **nacktscanner quality** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 5.0, CFGNorm 1.0, Omni-LoRA 1.0 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Semi-Sheer-Prompt. |
+| **Nur Maske testen (Vorschau)** | Qwen → ③ Maske (Prompt) | Führt nur Florence-2 + SAM2 + Grow/Blur aus und zeigt die erzeugte Maske rechts als Vorschau, ohne ein Bild zu generieren – ideal zum schnellen Testen des Masken-Prompts. |
+| **Bild in Masken-Editor laden / Maske zurücksetzen** | Qwen → ③ Maske (Manuell) | Lädt das oben hochgeladene Eingabebild verkleinert (max. 1024 px) neu in den Masken-Editor und löscht alle bisherigen Pinselstriche. |
+| **LoRAs aktualisieren** | Qwen → Feineinstellungen | Scannt `/workspace/ComfyUI/models/loras` neu (z. B. nach Upload eigener LoRAs per JupyterLab) ohne Neustart. |
+| **▶ Generieren** | Qwen → ⑥ Generieren | Startet die Qwen-Generierung mit den aktuellen Einstellungen und streamt Fortschritt, Masken-Vorschau (bei Inpainting) und Ergebnisse nach rechts. |
+| **■ Sofort abbrechen** | Qwen / Wan | Sendet denselben Sofort-Abbruch an ComfyUI wie der Stopp-Knopf oben. |
+| **Letztes Qwen-Bild → Wan 2.2 I2V übernehmen** | Rechte Spalte | Übernimmt das zuletzt generierte Qwen-Bild als Startbild für Wan 2.2, leert den Qwen-VRAM (`/free`) und wechselt automatisch in den Video-Modus. |
+| **Wan-LoRAs aktualisieren** | Wan → ④ LoRAs | Scannt `loras/wan22/high/` und `loras/wan22/low/` neu ein. |
+| **▶ Video generieren** | Wan → ⑤ Video generieren | Startet die Wan-2.2-I2V-Videogenerierung (H.264 MP4) für das Startbild. |
+| **Jetzt aktualisieren** | Tab Output-Viewer | Liest `/workspace/output` sofort neu ein (unabhängig vom 5-Sekunden-Timer). |
+| **Angezeigte Bilder als ZIP packen** | Tab Output-Viewer | Packt alle aktuell angezeigten Bilder aus der Output-Galerie verlustfrei in eine herunterladbare ZIP-Datei. |
+
+---
+
+### Wichtige Regler
+- **Denoising Strength (0.10–1.00):** `1.00` = nativer Qwen-Edit (Standard und Pflicht für Text-zu-Bild). Werte `< 0.99` (z. B. `0.45–0.75`) starten vom latent kodierten Eingabebild und erhalten vorhandene Falten, Konturen und Lichtstimmung stärker. *(Hinweis: Alle 5 Presets setzen Denoise auf `1.00`.)*
+- **Mask Blur (0–32 px) & Mask Grow (0–24 px):** Nur im Inpainting. *Mask Grow* erweitert die Maske vorab um N Pixel; *Mask Blur* zeichnet den Rand weich für einen nahtlosen Übergang zum Originalbild.
+- **Steps & CFG:** Mehr Steps = feinere Details, längere Laufzeit (mit 8-Step-Turbo-LoRA immer `8` Steps und `CFG 1.0`). Ab `CFG > 1.0` werden Negativ-Prompt und CFGNorm aktiv.
+- **Seed (-1 = Zufall):** `-1` wählt für jedes Bild einen neuen Zufalls-Seed. Ein fester Wert wiederholt exakt dasselbe Ergebnis zum gezielten Regler-Vergleich.
+- **Anzahl Generierungen (1–8):** Erzeugt N Varianten nacheinander (VRAM-sicher).
+- **Ziel-Auflösung (0 = Original):** `0` behält die volle Originalgröße; `1024` oder `1280` ist bei großen Fotos deutlich schneller und spart VRAM.
+- **Fotorealismus-Boost:** Ergänzt natürliche Hautporen-/Filmgrain-Begriffe im Prompt und aktiviert den Anti-Plastik-Negativ-Prompt (ab `CFG > 1.0`).
+- **Turbo-Modus (8 Steps):** Schaltet non-destruktiv auf 8 Steps / `CFG 1.0` / `euler` / `simple` + Turbo-LoRA um, ohne Prompt, Denoise oder LoRA 1 zu verändern.
+
+---
+
+### Tipps & Fehlerbehebung
+- **Große Fotos (> 1500 px):** In den Feineinstellungen als **Ziel-Auflösung** `1024` oder `1280` wählen – deutlich schneller als `0`.
+- **UI hängt oder lädt träge:** Im manuellen Modus immer das Bild **oben** unter ② hochladen (nicht mehrfach große Dateien direkt in den Editor ziehen) und bei Bedarf den Browser-Tab neu laden (`F5`) oder **Sofort stoppen** drücken.
+- **Speicherfehler (CUDA OOM):** Oben rechts auf **VRAM / RAM jetzt leeren (/free)** klicken, Auflösung reduzieren oder in den Feineinstellungen das `int8`-Modell bzw. `KV-Cache = int8` wählen.
+"""
 
 QWEN_NODE_LOAD_MASK = "16"
 QWEN_NODE_IMAGE_TO_MASK = "17"
@@ -458,7 +520,7 @@ def on_qwen_mode_change(mode: str) -> tuple[Any, Any, Any, Any, Any, Any]:
     is_manual = mode == QWEN_MODE_INPAINT_MANUAL
     is_inpaint = is_prompt or is_manual
     return (
-        gr.update(visible=not is_manual),
+        gr.update(visible=True),
         gr.update(visible=not is_manual),
         gr.update(visible=is_prompt),
         gr.update(visible=is_manual),
@@ -1571,6 +1633,28 @@ def build_qwen_edit_graph(
     return prompt_graph
 
 
+def make_editor_preview(image: Image.Image) -> Image.Image:
+    """Downscaled RGB copy (max QWEN_EDITOR_MAX_SIDE px) for the lightweight mask editor."""
+    preview = image.convert("RGB").copy()
+    preview.thumbnail(
+        (QWEN_EDITOR_MAX_SIDE, QWEN_EDITOR_MAX_SIDE),
+        Image.Resampling.LANCZOS,
+    )
+    return preview
+
+
+def load_image_into_mask_editor(image: Image.Image | None, mode: str) -> Any:
+    """Push a downscaled preview of <image1> into the mask editor (manual inpainting only)."""
+    if mode != QWEN_MODE_INPAINT_MANUAL:
+        return gr.update()
+    if image is None:
+        return gr.update(value=None)
+    preview = make_editor_preview(image)
+    return gr.update(
+        value={"background": preview, "layers": [], "composite": preview}
+    )
+
+
 def extract_editor_background(editor_value: Any) -> Image.Image:
     """Extract the RGB input image from gr.ImageEditor without requiring brush strokes."""
     if not isinstance(editor_value, dict) or editor_value.get("background") is None:
@@ -1584,27 +1668,36 @@ def extract_editor_background(editor_value: Any) -> Image.Image:
 def extract_editor_image_and_mask(
     editor_value: Any,
     override_mask: Image.Image | None = None,
+    original: Image.Image | None = None,
 ) -> tuple[Image.Image, Image.Image]:
-    """Extract RGB original image and binary RGB mask (white = inpaint) from gr.ImageEditor."""
-    orig_rgb = extract_editor_background(editor_value)
-    orig_w, orig_h = orig_rgb.size
+    """Extract full-res RGB original image and aligned binary RGB mask (white = inpaint)."""
+    bg = (
+        extract_editor_background(editor_value)
+        if isinstance(editor_value, dict) and editor_value.get("background") is not None
+        else None
+    )
+    orig_rgb = original.convert("RGB") if original is not None else bg
+    if orig_rgb is None:
+        raise ValueError("Bitte zuerst oben ein Eingabebild hochladen.")
+    target = orig_rgb.size
 
     if override_mask is not None:
         mask_l = override_mask.convert("L")
-        if mask_l.size != (orig_w, orig_h):
-            mask_l = mask_l.resize((orig_w, orig_h), Image.Resampling.NEAREST)
+        if mask_l.size != target:
+            mask_l = mask_l.resize(target, Image.Resampling.NEAREST)
         mask_l = mask_l.point(lambda p: 255 if p > 127 else 0)
     else:
-        mask_l = Image.new("L", (orig_w, orig_h), 0)
+        if bg is None:
+            raise ValueError("Bitte im Masken-Editor den gewünschten Bereich übermalen.")
+        ed_size = bg.size
+        mask_l = Image.new("L", ed_size, 0)
         for layer in editor_value.get("layers") or []:
             if layer is None:
                 continue
             layer_img = layer if isinstance(layer, Image.Image) else Image.open(layer)
             layer_rgba = layer_img.convert("RGBA")
-            if layer_rgba.size != (orig_w, orig_h):
-                layer_rgba = layer_rgba.resize(
-                    (orig_w, orig_h), Image.Resampling.NEAREST
-                )
+            if layer_rgba.size != ed_size:
+                layer_rgba = layer_rgba.resize(ed_size, Image.Resampling.NEAREST)
             alpha = layer_rgba.getchannel("A").point(lambda p: 255 if p > 0 else 0)
             mask_l = ImageChops.lighter(mask_l, alpha)
 
@@ -1614,10 +1707,13 @@ def extract_editor_image_and_mask(
                 comp_raw if isinstance(comp_raw, Image.Image) else Image.open(comp_raw)
             )
             comp_rgb = comp_img.convert("RGB")
-            if comp_rgb.size != (orig_w, orig_h):
-                comp_rgb = comp_rgb.resize((orig_w, orig_h), Image.Resampling.NEAREST)
-            diff = ImageChops.difference(orig_rgb, comp_rgb).convert("L")
+            if comp_rgb.size != ed_size:
+                comp_rgb = comp_rgb.resize(ed_size, Image.Resampling.NEAREST)
+            diff = ImageChops.difference(bg, comp_rgb).convert("L")
             mask_l = diff.point(lambda p: 255 if p > 8 else 0)
+
+        if mask_l.size != target:
+            mask_l = mask_l.resize(target, Image.Resampling.NEAREST)
 
     if mask_l.getbbox() is None:
         raise ValueError(
@@ -2565,7 +2661,9 @@ def run_qwen_edit(
         mask_rgb: Image.Image | None = None
         mask_desc = ""
         if is_manual_inpaint:
-            orig_rgb, mask_rgb = extract_editor_image_and_mask(editor_value, mask_override)
+            orig_rgb, mask_rgb = extract_editor_image_and_mask(
+                editor_value, mask_override, original=primary_image
+            )
             is_bulk = False
             input_items: list[tuple[str, Image.Image | Path | None]] = [("input.png", orig_rgb)]
             mask_desc = f"Manuell | Grow {used_grow}px | Blur {used_blur}px"
@@ -3405,6 +3503,8 @@ def _scan_output_media(
         if name.startswith(".") or name.endswith(".part"):
             continue
         rel = path.relative_to(output_dir).as_posix()
+        if any(part.startswith(".") for part in Path(rel).parts):
+            continue
         if needle and needle not in rel.lower():
             continue
         suffix = path.suffix.lower()
@@ -3654,12 +3754,19 @@ def build_ui() -> gr.Blocks:
         init_l_slots[2][1],
     )
 
-    with gr.Blocks(title="Qwen-Image-2.1 & Wan 2.2 I2V Studio") as demo:
+    with gr.Blocks(
+        title="Qwen-Image-2.1 & Wan 2.2 I2V Studio",
+        delete_cache=(1800, 3600),
+    ) as demo:
         session_id_state = gr.State(value=lambda: str(uuid.uuid4()))
         last_qwen_image_state = gr.State(value=None)
         active_model_state = gr.State(value=MODEL_QWEN)
 
-        gr.Markdown("## Qwen-Image-2.1 & Wan 2.2 I2V 14B Studio (ComfyUI Backend)")
+        gr.Markdown(
+            "## Qwen-Image-2.1 & Wan 2.2 I2V 14B Studio (ComfyUI Backend)\n"
+            "**So funktioniert's:** ① Modell & Modus wählen → ② Bild hochladen → ③ (bei Inpainting) Maske festlegen → "
+            "④ Prompt schreiben → ⑤ Preset wählen → ⑥ Generieren. Alle Details & Knopf-Erklärungen im Tab **Hilfe & Anleitung**."
+        )
 
         with gr.Tabs():
             with gr.Tab("Studio (Generierung)"):
@@ -3682,59 +3789,62 @@ def build_ui() -> gr.Blocks:
                         variant="secondary",
                         scale=1,
                     )
+                gr.Markdown(
+                    "ℹ️ **Sofort stoppen** bricht die laufende Generierung sofort ab und leert die Warteschlange (fertige Bilder bleiben). "
+                    "**VRAM / RAM jetzt leeren** entlädt alle Modelle aus dem Grafikspeicher – hilfreich bei Speicherfehlern; die nächste Generierung lädt die Modelle neu (dauert länger)."
+                )
 
                 with gr.Row():
                     with gr.Column(scale=1):
                         with gr.Column(visible=True) as qwen_panel:
-                            with gr.Row():
-                                qwen_unet_in = gr.Dropdown(
-                                    label="Qwen Diffusion-Modell",
-                                    info="BF16 = feinste Hautporen & Textur (32-GB-GPU). INT8 = halber VRAM-Bedarf, minimal glatter (24-GB-GPU).",
-                                    choices=initial_qwen_unets,
-                                    value=initial_qwen_unets[0],
-                                    scale=3,
-                                )
-                                qwen_realism_in = gr.Checkbox(
-                                    label="Fotorealismus-Boost",
-                                    info="Hängt automatisch Hautporen-/Filmgrain-Begriffe an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
-                                    value=True,
-                                    scale=2,
-                                )
-                                qwen_turbo_in = gr.Checkbox(
-                                    label="Turbo-Modus (8 Steps)",
-                                    info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0 & euler/simple, ohne Prompt oder Denoise zu ändern.",
-                                    value=False,
-                                    scale=2,
-                                )
-                            with gr.Row():
-                                qwen_preset_turbo_btn = gr.Button(
-                                    "Preset: Turbo (8 Steps, CFG 1.0, Omni + 8-Step LoRA)",
-                                    variant="secondary",
-                                )
-                                qwen_preset_turbonu_btn = gr.Button(
-                                    "Preset: turbonu (8 Steps, BF16, 5×, Auto-Prompt)",
-                                    variant="secondary",
-                                )
-                                qwen_preset_quality_btn = gr.Button(
-                                    "Preset: Max-Qualität (26 Steps, CFG 3.5, simple, 1280px, 2×)",
-                                    variant="secondary",
-                                )
-                            with gr.Row():
-                                qwen_preset_nacktscanner_btn = gr.Button(
-                                    "Preset: nacktscanner (8 Steps, BF16, 1280px, 2×, Auto-Prompt)",
-                                    variant="secondary",
-                                )
-                                qwen_preset_nacktscanner_quality_btn = gr.Button(
-                                    "Preset: nacktscanner quality (26 Steps, CFG 5.0, BF16, 1280px, 2×)",
-                                    variant="secondary",
-                                )
+                            gr.Markdown("### ① Modus wählen")
                             qwen_mode_in = gr.Radio(
                                 choices=QWEN_MODE_CHOICES,
                                 value=QWEN_MODE_STANDARD,
                                 label="Modus (Edit / Inpainting)",
-                                info="Standard = Vollbild-Edit oder T2I. Inpainting per Prompt = Auto-Maske via Florence-2 + SAM2 (auch im Bulk-Modus). Manuelles Inpainting = Pinsel-Maske oder Masken-Upload; außerhalb der Maske bleibt das Original 100 % unverändert.",
+                                info="Bestimmt, ob das ganze Bild bearbeitet wird oder nur ein maskierter Bereich.",
                             )
+                            gr.Markdown(
+                                "ℹ️ **Standard:** Bearbeitet das ganze Bild (oder erzeugt ohne Bild per Text-zu-Bild). "
+                                "**Inpainting per Prompt:** Findet Objekte automatisch per englischem Begriff (z. B. `clothing`). "
+                                "**Manuelles Inpainting:** Du malst die Maske selbst mit dem roten Pinsel – alles außerhalb bleibt 100 % unverändert."
+                            )
+
+                            gr.Markdown("### ② Bild(er) hochladen")
+                            qwen_image_in = gr.Image(
+                                label="Eingabebild (<image1>) – im Standard-Modus leer lassen für reines Text-zu-Bild",
+                                type="pil",
+                                image_mode="RGB",
+                                sources=("upload", "clipboard"),
+                                visible=True,
+                            )
+                            with gr.Accordion(
+                                "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Standard & Prompt-Inpainting)",
+                                open=False,
+                                visible=True,
+                            ) as qwen_bulk_accordion:
+                                gr.Markdown(
+                                    "ℹ️ Mehrere Bilder nacheinander verarbeiten und gemeinsam als ZIP herunterladen (nicht im manuellen Pinsel-Modus verfügbar)."
+                                )
+                                qwen_bulk_images_in = gr.File(
+                                    label="Bulk-Eingabebilder (mehrere Bilder auswählen – überschreibt Einzelbild solange befüllt)",
+                                    file_count="multiple",
+                                    file_types=["image"],
+                                    type="filepath",
+                                )
+                            with gr.Accordion("Optionales Referenzbild (<image2>)", open=False):
+                                gr.Markdown(
+                                    "ℹ️ Optionales zweites Bild (z. B. Outfit oder Stil) – im Prompt als `<image2>` ansprechen."
+                                )
+                                qwen_ref_image_in = gr.Image(
+                                    label="Referenzbild (<image2>)",
+                                    type="pil",
+                                    image_mode="RGB",
+                                    sources=("upload", "clipboard"),
+                                )
+
                             with gr.Group(visible=False) as qwen_inpaint_prompt_group:
+                                gr.Markdown("### ③ Maske festlegen (Auto-Maske per Prompt)")
                                 with gr.Row():
                                     qwen_mask_prompt_in = gr.Textbox(
                                         label="Masken-Prompt (Objekt für Auto-Maske)",
@@ -3755,32 +3865,29 @@ def build_ui() -> gr.Blocks:
                                         variant="secondary",
                                         scale=1,
                                     )
-                            qwen_image_in = gr.Image(
-                                label="Eingabebild (<image1> – Edit-/Inpaint-Ziel; im Standard-Modus leer lassen für Text-to-Image)",
-                                type="pil",
-                                image_mode="RGB",
-                                sources=("upload", "clipboard"),
-                                visible=True,
-                            )
-                            with gr.Accordion(
-                                "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Standard & Prompt-Inpainting)",
-                                open=True,
-                                visible=True,
-                            ) as qwen_bulk_accordion:
-                                qwen_bulk_images_in = gr.File(
-                                    label="Bulk-Eingabebilder (mehrere Bilder auswählen – überschreibt Einzelbild solange befüllt)",
-                                    file_count="multiple",
-                                    file_types=["image"],
-                                    type="filepath",
+                                gr.Markdown(
+                                    "ℹ️ **Nur Maske testen** erzeugt nur die Maske (rechts als Vorschau), ohne ein Bild zu generieren – schnell zum Prüfen des Masken-Prompts."
                                 )
+
                             with gr.Group(visible=False) as qwen_inpaint_manual_group:
+                                gr.Markdown("### ③ Maske festlegen (Manuell per Pinsel)")
+                                qwen_editor_load_btn = gr.Button(
+                                    "Bild in Masken-Editor laden / Maske zurücksetzen",
+                                    variant="secondary",
+                                )
+                                gr.Markdown(
+                                    "ℹ️ Lädt das oben unter ② hochgeladene Bild verkleinert (max. 1024 px) in den Editor und löscht vorhandene Pinselstriche. "
+                                    "Beim Generieren wird automatisch wieder das Original in voller Auflösung verwendet."
+                                )
                                 qwen_editor_in = gr.ImageEditor(
-                                    label="Originalbild + Pinsel-Maskierung (Bereich übermalen)",
+                                    label="Masken-Editor – mit dem roten Pinsel den Bereich übermalen, der verändert werden soll",
                                     type="pil",
                                     image_mode="RGBA",
                                     format="png",
-                                    sources=("upload", "clipboard"),
+                                    sources=(),
+                                    layers=False,
                                     transforms=(),
+                                    fixed_canvas=False,
                                     brush=gr.Brush(
                                         default_size=40,
                                         colors=[
@@ -3803,6 +3910,7 @@ def build_ui() -> gr.Blocks:
                                         image_mode="L",
                                         sources=("upload", "clipboard"),
                                     )
+
                             with gr.Group(visible=False) as qwen_inpaint_controls_group:
                                 with gr.Row():
                                     qwen_mask_blur_in = gr.Slider(
@@ -3821,82 +3929,58 @@ def build_ui() -> gr.Blocks:
                                         step=1,
                                         value=QWEN_DEFAULT_MASK_GROW,
                                     )
-                            with gr.Accordion("Optionales Referenzbild (<image2>)", open=False):
-                                qwen_ref_image_in = gr.Image(
-                                    label="Referenzbild (<image2> – z. B. Outfit/Stil, im Prompt als <image2> ansprechen)",
-                                    type="pil",
-                                    image_mode="RGB",
-                                    sources=("upload", "clipboard"),
-                                )
+
+                            gr.Markdown("### ④ Prompt schreiben")
                             qwen_prompt_in = gr.Textbox(
                                 label="Änderungs-Prompt",
                                 info="Beschreibe gezielt was geändert wird und was gleich bleiben soll (bei 2 Bildern <image1> und <image2> nennen).",
                                 lines=4,
                                 placeholder="z. B. Ändere das Outfit zu ..., behalte Gesicht, Pose, Körperproportionen und Beleuchtung bei (bei 2 Bildern <image1> und <image2> verwenden)",
                             )
+
+                            gr.Markdown("### ⑤ Preset & Geschwindigkeit")
                             with gr.Row():
-                                gr.Markdown("### Qwen-Image-2.1 LoRA (/workspace/ComfyUI/models/loras)")
-                                qwen_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
-                            with gr.Row():
-                                qwen_lora_1_in = gr.Dropdown(
-                                    label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
-                                    info="Haupt-Adapter für unzensiertes Editing & T2I.",
-                                    choices=initial_loras,
-                                    value=default_qwen_lora,
+                                qwen_unet_in = gr.Dropdown(
+                                    label="Qwen Diffusion-Modell",
+                                    info="BF16 = feinste Hautporen & Textur (32-GB-GPU). INT8 = halber VRAM-Bedarf, minimal glatter (24-GB-GPU).",
+                                    choices=initial_qwen_unets,
+                                    value=initial_qwen_unets[0],
                                     scale=3,
                                 )
-                                qwen_strength_1_in = gr.Slider(
-                                    label="Stärke 1",
-                                    info="Niedriger (0.7–0.85) = natürlicherer Basis-Fotolook. Höher (1.0+) = stärkere LoRA-Prompttreue, teils glatter.",
-                                    minimum=0.0,
-                                    maximum=2.0,
-                                    step=0.05,
-                                    value=0.80,
+                                qwen_realism_in = gr.Checkbox(
+                                    label="Fotorealismus-Boost",
+                                    info="Hängt automatisch Hautporen-/Filmgrain-Begriffe an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
+                                    value=True,
+                                    scale=2,
+                                )
+                                qwen_turbo_in = gr.Checkbox(
+                                    label="Turbo-Modus (8 Steps)",
+                                    info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0 & euler/simple, ohne Prompt oder Denoise zu ändern.",
+                                    value=False,
                                     scale=2,
                                 )
                             with gr.Row():
-                                qwen_lora_2_in = gr.Dropdown(
-                                    label="LoRA 2 (optional, z. B. 8-Step Turbo)",
-                                    info="Zusatz-LoRA (z. B. chatrlabs-omni-turbo-8step-fp32 für 8 Steps bei CFG 1.0).",
-                                    choices=initial_loras,
-                                    value="None",
-                                    scale=3,
-                                )
-                                qwen_strength_2_in = gr.Slider(
-                                    label="Stärke 2",
-                                    info="Einfluss von LoRA 2 (für 8-Step Turbo exakt 1.0 verwenden).",
-                                    minimum=0.0,
-                                    maximum=2.0,
-                                    step=0.05,
-                                    value=1.0,
-                                    scale=2,
-                                )
+                                qwen_preset_turbo_btn = gr.Button("Turbo", variant="secondary")
+                                qwen_preset_turbonu_btn = gr.Button("turbonu", variant="secondary")
+                                qwen_preset_quality_btn = gr.Button("Max-Qualität", variant="secondary")
                             with gr.Row():
-                                qwen_steps_in = gr.Slider(
-                                    label="Steps",
-                                    info="Mehr Steps (30–40) = feinere Haut-/Stoffdetails, längere Laufzeit. Mit Turbo-LoRA genau 8 Steps.",
-                                    minimum=4,
-                                    maximum=50,
-                                    step=1,
-                                    value=QWEN_DEFAULT_STEPS,
-                                )
-                                qwen_cfg_in = gr.Slider(
-                                    label="CFG",
-                                    info="Prompt-Strenge. 1.0 = schnell/Turbo (Negativ-Prompt aus). 3.0–4.0 = mehr Detail & Negativ-Prompt aktiv. Zu hoch (>5) = künstlich/hart.",
-                                    minimum=1.0,
-                                    maximum=10.0,
-                                    step=0.5,
-                                    value=QWEN_DEFAULT_CFG,
-                                )
-                                qwen_seed_in = gr.Number(
-                                    label="Seed (-1 = Zufall)",
-                                    info="Gleicher Seed + gleiche Regler = identisches Bild zum gezielten Feinjustieren.",
-                                    value=-1,
-                                    precision=0,
-                                )
+                                qwen_preset_nacktscanner_btn = gr.Button("nacktscanner", variant="secondary")
+                                qwen_preset_nacktscanner_quality_btn = gr.Button("nacktscanner quality", variant="secondary")
+                            gr.Markdown(
+                                "ℹ️ **Was machen die Presets?** *(setzen Denoise auf `1.00`, lassen Modus & Maske unverändert)*\n\n"
+                                "| Preset | Steps / CFG | Modell / LoRAs | Sampler | Auflösung / Varianten | Prompt & Boost |\n"
+                                "| --- | --- | --- | --- | --- | --- |\n"
+                                "| **Turbo** | 8 / CFG 1.0 | Omni 1.0 + Turbo 1.0 | euler/simple | Original / unverändert | Prompt bleibt, Realismus an |\n"
+                                "| **turbonu** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | Original / 5 Varianten | Auto-Prompt, Realismus an |\n"
+                                "| **Max-Qualität** | 26 / CFG 3.5 | BF16, Omni 0.80 | res_multistep/simple | 1280 px / 2 Varianten | Auto-Prompt, Realismus aus |\n"
+                                "| **nacktscanner** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus an |\n"
+                                "| **nacktscanner quality** | 26 / CFG 5.0 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus aus |"
+                            )
+
+                            gr.Markdown("### ⑥ Generieren")
                             qwen_denoise_in = gr.Slider(
                                 label="Denoising Strength",
-                                info="1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent des Eingabebilds: 0.35–0.65 erhält Falten, Konturen & Pose stark; 0.70–0.90 stärkere Änderung bei erhaltener Grundstruktur.",
+                                info="1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent: 0.35–0.65 erhält Falten & Konturen stark; 0.70–0.90 stärkere Änderung.",
                                 minimum=0.10,
                                 maximum=1.0,
                                 step=0.01,
@@ -3910,10 +3994,94 @@ def build_ui() -> gr.Blocks:
                                 step=1,
                                 value=1,
                             )
+                            with gr.Row():
+                                qwen_run_btn = gr.Button(
+                                    "▶ Generieren",
+                                    variant="primary",
+                                    scale=3,
+                                )
+                                qwen_cancel_btn = gr.Button(
+                                    "■ Sofort abbrechen",
+                                    variant="stop",
+                                    scale=1,
+                                )
+                            gr.Markdown(
+                                "ℹ️ **▶ Generieren** startet die Bildbearbeitung mit den aktuellen Einstellungen. "
+                                "**■ Sofort abbrechen** stoppt den laufenden ComfyUI-Job sofort und leert die Warteschlange."
+                            )
+                            qwen_bulk_zip_out = gr.File(
+                                label="Bulk-Download (alle generierten Bilder als ZIP)",
+                                interactive=False,
+                                visible=False,
+                            )
+
                             with gr.Accordion(
-                                "Erweitert (Qwen-Image-2.1: Sampler, CFGNorm, Negativ-Prompt)",
+                                "Feineinstellungen für Fortgeschrittene (optional)",
                                 open=False,
                             ):
+                                with gr.Row():
+                                    gr.Markdown("#### Qwen-Image-2.1 LoRAs (`/workspace/ComfyUI/models/loras`)")
+                                    qwen_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
+                                gr.Markdown(
+                                    "ℹ️ **LoRAs aktualisieren** liest den LoRA-Ordner neu ein, z. B. nach dem Hochladen neuer LoRAs – kein Neustart nötig."
+                                )
+                                with gr.Row():
+                                    qwen_lora_1_in = gr.Dropdown(
+                                        label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
+                                        info="Haupt-Adapter für unzensiertes Editing & T2I.",
+                                        choices=initial_loras,
+                                        value=default_qwen_lora,
+                                        scale=3,
+                                    )
+                                    qwen_strength_1_in = gr.Slider(
+                                        label="Stärke 1",
+                                        info="Niedriger (0.7–0.85) = natürlicherer Basis-Fotolook. Höher (1.0+) = stärkere LoRA-Prompttreue, teils glatter.",
+                                        minimum=0.0,
+                                        maximum=2.0,
+                                        step=0.05,
+                                        value=0.80,
+                                        scale=2,
+                                    )
+                                with gr.Row():
+                                    qwen_lora_2_in = gr.Dropdown(
+                                        label="LoRA 2 (optional, z. B. 8-Step Turbo)",
+                                        info="Zusatz-LoRA (z. B. chatrlabs-omni-turbo-8step-fp32 für 8 Steps bei CFG 1.0).",
+                                        choices=initial_loras,
+                                        value="None",
+                                        scale=3,
+                                    )
+                                    qwen_strength_2_in = gr.Slider(
+                                        label="Stärke 2",
+                                        info="Einfluss von LoRA 2 (für 8-Step Turbo exakt 1.0 verwenden).",
+                                        minimum=0.0,
+                                        maximum=2.0,
+                                        step=0.05,
+                                        value=1.0,
+                                        scale=2,
+                                    )
+                                with gr.Row():
+                                    qwen_steps_in = gr.Slider(
+                                        label="Steps",
+                                        info="Mehr Steps (30–40) = feinere Haut-/Stoffdetails, längere Laufzeit. Mit Turbo-LoRA genau 8 Steps.",
+                                        minimum=4,
+                                        maximum=50,
+                                        step=1,
+                                        value=QWEN_DEFAULT_STEPS,
+                                    )
+                                    qwen_cfg_in = gr.Slider(
+                                        label="CFG",
+                                        info="Prompt-Strenge. 1.0 = schnell/Turbo (Negativ-Prompt aus). 3.0–4.0 = mehr Detail & Negativ-Prompt aktiv. Zu hoch (>5) = künstlich/hart.",
+                                        minimum=1.0,
+                                        maximum=10.0,
+                                        step=0.5,
+                                        value=QWEN_DEFAULT_CFG,
+                                    )
+                                    qwen_seed_in = gr.Number(
+                                        label="Seed (-1 = Zufall)",
+                                        info="Gleicher Seed + gleiche Regler = identisches Bild zum gezielten Feinjustieren.",
+                                        value=-1,
+                                        precision=0,
+                                    )
                                 with gr.Row():
                                     qwen_sampler_in = gr.Dropdown(
                                         label="Sampler",
@@ -3955,22 +4123,6 @@ def build_ui() -> gr.Blocks:
                                         choices=["default", "int8", "int4"],
                                         value="default",
                                     )
-                            with gr.Row():
-                                qwen_run_btn = gr.Button(
-                                    "Generieren (Qwen-Image-2.1)",
-                                    variant="primary",
-                                    scale=3,
-                                )
-                                qwen_cancel_btn = gr.Button(
-                                    "Sofort abbrechen",
-                                    variant="stop",
-                                    scale=1,
-                                )
-                            qwen_bulk_zip_out = gr.File(
-                                label="Bulk-Download (alle generierten Bilder als ZIP)",
-                                interactive=False,
-                                visible=False,
-                            )
 
                         with gr.Column(visible=False) as wan_panel:
                             wan_preset_in = gr.Dropdown(
@@ -3980,6 +4132,9 @@ def build_ui() -> gr.Blocks:
                                 value=initial_wan_preset,
                                 interactive=True,
                             )
+                            gr.Markdown(
+                                "ℹ️ Das LoRA-Preset befüllt passende High-/Low-Noise-LoRAs samt Triggerwörtern automatisch."
+                            )
                             wan_trigger_info_md = gr.Markdown(value=initial_trigger_md)
                             wan_mode_in = gr.Radio(
                                 choices=[WAN_MODE_LIGHTNING, WAN_MODE_QUALITY],
@@ -3987,18 +4142,21 @@ def build_ui() -> gr.Blocks:
                                 label="Wan 2.2 I2V Modus",
                                 info="Lightning (4 Steps, CFG 1.0) = sehr schnell, aber Negativ-Prompt inaktiv & oft übertriebene Proportionen. Qualität (20 Steps, CFG 3.5) = langsamer, aber präzisere Anatomie & Negativ-Prompt aktiv.",
                             )
+                            gr.Markdown("### ① Startbild")
                             wan_image_in = gr.Image(
                                 label="Startbild für Image-to-Video",
                                 type="pil",
                                 image_mode="RGB",
                                 sources=("upload", "clipboard"),
                             )
+                            gr.Markdown("### ② Bewegungs-Prompt")
                             wan_prompt_in = gr.Textbox(
                                 label="Bewegungs- & Kamera-Prompt",
                                 info="Beschreibe ruhige, konkrete Bewegung + Kamerafahrt. Für natürliche Proportionen keine verstärkenden Größen-Wörter nutzen.",
                                 lines=4,
                                 placeholder="z. B. Subtle natural breathing, gentle head turn toward the camera, soft hair movement in a light breeze, slow cinematic dolly-in, natural realistic body proportions",
                             )
+                            gr.Markdown("### ③ Dauer, Auflösung & Seed")
                             with gr.Row():
                                 wan_duration_in = gr.Slider(
                                     label="Videodauer (Sekunden @ 16 FPS)",
@@ -4020,9 +4178,10 @@ def build_ui() -> gr.Blocks:
                                     value=-1,
                                     precision=0,
                                 )
+                            gr.Markdown("### ④ Wan 2.2 LoRAs & Feineinstellungen (optional)")
                             with gr.Accordion(
-                                "Wan 2.2 LoRAs (High-Noise & Low-Noise + Speed-LoRA)",
-                                open=True,
+                                "Wan 2.2 LoRAs (High-Noise & Low-Noise + Speed-LoRA / Erweitert)",
+                                open=False,
                             ):
                                 with gr.Row():
                                     wan_lightning_low_strength_in = gr.Slider(
@@ -4038,6 +4197,9 @@ def build_ui() -> gr.Blocks:
                                         "Wan-LoRAs aktualisieren",
                                         scale=1,
                                     )
+                                gr.Markdown(
+                                    "ℹ️ **Wan-LoRAs aktualisieren** scannt `loras/wan22/high/` und `loras/wan22/low/` neu ein – kein Neustart nötig."
+                                )
                                 gr.Markdown(
                                     "#### High-Noise LoRAs (`wan22/high/`, erste Steps: Bewegung/Physik/Anatomie — Summe ≤ 1.3)"
                                 )
@@ -4134,10 +4296,6 @@ def build_ui() -> gr.Blocks:
                                         value=init_l_slots[2][1],
                                         scale=2,
                                     )
-                            with gr.Accordion(
-                                "Erweitert (Wan 2.2: Negativ-Prompt, Shift)",
-                                open=False,
-                            ):
                                 wan_neg_prompt_in = gr.Textbox(
                                     label="Negativ-Prompt (nur im 20-Step-Qualitätsmodus aktiv)",
                                     info="Unterdrückt verzerrte Hände, übergroße Anatomie und Unschärfe (im 4-Step-Lightning-Modus bei CFG 1.0 wirkungslos).",
@@ -4152,17 +4310,22 @@ def build_ui() -> gr.Blocks:
                                     step=0.5,
                                     value=WAN_DEFAULT_SHIFT,
                                 )
+                            gr.Markdown("### ⑤ Video generieren")
                             with gr.Row():
                                 wan_run_btn = gr.Button(
-                                    "Video generieren (Wan 2.2 I2V 14B)",
+                                    "▶ Video generieren (Wan 2.2 I2V 14B)",
                                     variant="primary",
                                     scale=3,
                                 )
                                 wan_cancel_btn = gr.Button(
-                                    "Sofort abbrechen",
+                                    "■ Sofort abbrechen",
                                     variant="stop",
                                     scale=1,
                                 )
+                            gr.Markdown(
+                                "ℹ️ **▶ Video generieren** startet die Wan-2.2-Videoberechnung (MP4 H.264). "
+                                "**■ Sofort abbrechen** unterbricht den laufenden Video-Job sofort."
+                            )
 
                     with gr.Column(scale=1):
                         latest_result_out = gr.Image(
@@ -4194,6 +4357,9 @@ def build_ui() -> gr.Blocks:
                             variant="secondary",
                             visible=True,
                         )
+                        gr.Markdown(
+                            "ℹ️ Übernimmt das zuletzt erzeugte Qwen-Bild direkt als Startbild für Wan 2.2, leert den VRAM und wechselt in den Video-Modus."
+                        )
                         video_out = gr.Video(
                             label="Generiertes Video (Wan 2.2 I2V 14B – H.264 MP4)",
                             height=560,
@@ -4207,6 +4373,7 @@ def build_ui() -> gr.Blocks:
                                 state="idle",
                             )
                         )
+                        gr.Markdown("ℹ️ Zeigt Fortschritt, verwendete Einstellungen und Fehlermeldungen:")
                         status_out = gr.Textbox(
                             label="Status / Fehler",
                             lines=6,
@@ -4217,6 +4384,13 @@ def build_ui() -> gr.Blocks:
                 viewer_paths_state = gr.State(value=[])
                 viewer_sig_state = gr.State(value="")
                 viewer_timer = gr.Timer(value=5.0, active=True)
+
+                gr.Markdown(
+                    "ℹ️ **So nutzt du den Output-Viewer:** Mit **Filter** grenzt du Dateinamen ein (z. B. `qwen21_inpaint`), "
+                    "**Anzeige-Limit** steuert die Galerie-Anzahl, **Live Auto-Refresh** aktualisiert alle 5 Sekunden automatisch (auch während laufender Jobs) "
+                    "und **Jetzt aktualisieren** liest `/workspace/output` sofort neu ein. Klicke links auf ein Bild für Großansicht & Metadaten; "
+                    "**Angezeigte Bilder als ZIP packen** schnürt ein ZIP-Archiv. Videos lassen sich unten per Dropdown abspielen."
+                )
 
                 with gr.Row():
                     viewer_filter_in = gr.Textbox(
@@ -4287,6 +4461,9 @@ def build_ui() -> gr.Blocks:
                         label="Video-Vorschau",
                         height=420,
                     )
+
+            with gr.Tab("Hilfe & Anleitung"):
+                gr.Markdown(value=HELP_GUIDE_MD)
 
         model_select.change(
             fn=on_model_change,
@@ -4439,6 +4616,24 @@ def build_ui() -> gr.Blocks:
                 qwen_inpaint_controls_group,
                 qwen_mask_preview_out,
             ],
+            queue=False,
+        )
+        qwen_image_in.upload(
+            fn=load_image_into_mask_editor,
+            inputs=[qwen_image_in, qwen_mode_in],
+            outputs=[qwen_editor_in],
+            queue=False,
+        )
+        qwen_mode_in.change(
+            fn=load_image_into_mask_editor,
+            inputs=[qwen_image_in, qwen_mode_in],
+            outputs=[qwen_editor_in],
+            queue=False,
+        )
+        qwen_editor_load_btn.click(
+            fn=load_image_into_mask_editor,
+            inputs=[qwen_image_in, qwen_mode_in],
+            outputs=[qwen_editor_in],
             queue=False,
         )
         qwen_preview_mask_btn.click(
