@@ -43,7 +43,6 @@ export GRADIO_TEMP_DIR="${WORKSPACE_DIR}/.cache/gradio"
 export COMFYUI_URL="http://127.0.0.1:${COMFYUI_PORT}"
 export LORAS_DIR="${WORKSPACE_DIR}/ComfyUI/models/loras"
 export QWEN_WORKFLOW_PATH="${QWEN_WORKFLOW_PATH:-${WORKSPACE_DIR}/workflows/qwen_21_edit_api.json}"
-export QWEN_INPAINT_WORKFLOW_PATH="${QWEN_INPAINT_WORKFLOW_PATH:-${WORKSPACE_DIR}/workflows/qwen_21_contour_inpaint_api.json}"
 export WAN_WORKFLOW_PATH="${WAN_WORKFLOW_PATH:-${WORKSPACE_DIR}/workflows/wan22_i2v_api.json}"
 export WORKFLOW_PATH="${WORKFLOW_PATH:-${WORKSPACE_DIR}/workflows/qwen_21_edit_api.json}"
 export GRADIO_HOST

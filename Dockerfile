@@ -44,7 +44,6 @@ RUN git clone --depth 1 "https://github.com/comfyanonymous/ComfyUI.git" /opt/Com
 # Layer 4: Application code, validated workflows, and boot scripts
 COPY webui/app.py /opt/app/webui/app.py
 COPY workflows/qwen_21_edit_api.json /opt/app/workflows/qwen_21_edit_api.json
-COPY workflows/qwen_21_contour_inpaint_api.json /opt/app/workflows/qwen_21_contour_inpaint_api.json
 COPY workflows/wan22_i2v_api.json /opt/app/workflows/wan22_i2v_api.json
 COPY docker/download_models.py /opt/app/download_models.py
 COPY docker/boot.sh /opt/app/boot.sh

@@ -76,7 +76,6 @@ export COMFYUI_URL="http://127.0.0.1:${COMFYUI_PORT}"
 export LORAS_DIR="${WORKSPACE_DIR}/ComfyUI/models/loras"
 export DIFFUSION_MODELS_DIR="${WORKSPACE_DIR}/ComfyUI/models/diffusion_models"
 export QWEN_WORKFLOW_PATH="/opt/app/workflows/qwen_21_edit_api.json"
-export QWEN_INPAINT_WORKFLOW_PATH="/opt/app/workflows/qwen_21_contour_inpaint_api.json"
 export WAN_WORKFLOW_PATH="/opt/app/workflows/wan22_i2v_api.json"
 export WORKFLOW_PATH="/opt/app/workflows/qwen_21_edit_api.json"
 export GRADIO_HOST

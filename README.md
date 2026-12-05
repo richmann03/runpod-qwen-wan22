@@ -1,7 +1,7 @@
 # Runpod Qwen-Image-2.1 & Wan 2.2 I2V 14B Studio
 
 Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit ComfyUI + Gradio-Web-UI für:
-1. **Qwen-Image-2.1** (fotorealistisches Bild-Editing, Kontur-/Falten-Inpaint, Multi-Referenz-Editing und Text-to-Image, BF16 & INT8, inkl. Uncensored Omni LoRA & 8-Step Turbo LoRA)
+1. **Qwen-Image-2.1** (fotorealistisches Bild-Editing, integriertes Inpainting per Prompt via Florence-2 + SAM2 sowie manuelles Inpainting per Pinsel/Masken-Upload, Multi-Referenz-Editing und Text-to-Image, BF16 & INT8, inkl. Uncensored Omni LoRA & 8-Step Turbo LoRA)
 2. **Wan 2.2 I2V 14B FP8** (Image-to-Video mit 4-Step Lightning-Modus oder 20-Step Qualitätsmodus, direkter 1-Klick-Übergabe aus Qwen-Image-2.1, 5 kuratierten Anatomie-/Physik-/Realismus-LoRAs und H.264-MP4-Ausgabe)
 
 ---
@@ -38,9 +38,8 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | `.github/workflows/build-image.yml` | — | Baut automatisch `ghcr.io/richmann03/runpod-qwen-wan22:v1` (`linux/amd64`) bei Push auf `main` |
 | `docker/entrypoint.sh` & `docker/boot.sh` | `/opt/app/entrypoint.sh`, `/opt/app/boot.sh` | Startet SSH/Jupyter (`/start.sh`), legt `/workspace/ComfyUI/models/{...,LLM,sam2}` an, verlinkt `/opt/ComfyUI/{models,output,input}` → `/workspace/`, startet Auto-Download, ComfyUI (`8188`) & Gradio (`7860`) |
 | `docker/download_models.py` | `/opt/app/download_models.py` | Atomarer Download der HF-Modelle & 5 Civitai-LoRAs (abschaltbar per `DOWNLOAD_QWEN=0` / `DOWNLOAD_WAN22=0` / `DOWNLOAD_CIVITAI_LORAS=0`) |
-| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): zwei Tabs (**Studio** + **Output-Viewer (Live)** für `/workspace/output` alle 5 s ohne Queue-Blockade), Modell-Umschalter, globaler & modellspezifischer Sofort-Abbruch (`POST /interrupt` + `POST /queue {"clear": true}`), VRAM-`/free`, `Denoising Strength`-Regler (Edit/Img2Img), Presets `turbonu`, `nacktscanner` & `nacktscanner quality` & Bulk-Stapelverarbeitung (inkl. ZIP-Download), Florence-2/SAM2-Auto-Maske & Pinsel-Editor, 8 Kontur-Inpaint-Presets, Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
-| `workflows/qwen_21_edit_api.json` | `/opt/app/workflows/qwen_21_edit_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 |
-| `workflows/qwen_21_contour_inpaint_api.json` | `/opt/app/workflows/qwen_21_contour_inpaint_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 Kontur- & Falten-Inpaint |
+| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): zwei Tabs (**Studio** + **Output-Viewer (Live)** für `/workspace/output` alle 5 s ohne Queue-Blockade), Modell-Umschalter (`Qwen-Image-2.1` & `Wan 2.2 I2V 14B`), globaler & modellspezifischer Sofort-Abbruch (`POST /interrupt` + `POST /queue {"clear": true}`), VRAM-`/free`, `Denoising Strength`-Regler (Edit/Img2Img), Presets `Turbo`, `turbonu`, `nacktscanner`, `nacktscanner quality` & `Max-Qualität`, Bulk-Stapelverarbeitung (inkl. ZIP-Download), integriertes Prompt-Inpainting (Florence-2/SAM2-Auto-Maske + Vorschau) & manuelles Inpainting (Pinsel-Editor / binäre Maske), Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
+| `workflows/qwen_21_edit_api.json` | `/opt/app/workflows/qwen_21_edit_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 (Basis für Edit, T2I & Inpainting) |
 | `workflows/wan22_i2v_api.json` | `/opt/app/workflows/wan22_i2v_api.json` | ComfyUI-API-Workflow für Wan 2.2 I2V 14B |
 | `docs/wan22_loras_installed.md` | — | Übersicht & Stärke-Budgets der 5 kuratierten Wan-2.2-LoRAs |
 | `docs/qwen21_nodes_filtered.json` | — | Gefilterte `/object_info`-Node-Schemas (Qwen) |
@@ -102,32 +101,14 @@ Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/Comf
 - **Schalter `Turbo-Modus (8 Steps)`:** Aktiviert per Checkbox `chatrlabs-omni-turbo-8step-fp32 @ 1.0`, `8 Steps`, `CFG 1.0` und `euler / simple`, ohne Prompt, `Denoising Strength` oder `LoRA 1` zu verändern.
 - **Fotorealismus-Boost:** Ergänzt automatisch natürliche Hautporen-/Filmgrain-Cues im Prompt und hinterlegt den Anti-Plastik-Negativ-Prompt (`plastic skin, waxy skin, airbrushed, ...`).
 
-### Qwen-Image-2.1 Kontur- & Falten-Inpaint (`workflows/qwen_21_contour_inpaint_api.json`)
-- **Schalter `Turbo-Modus (8 Steps, ~6–8× schneller)`:** Setzt direkt neben dem Preset-Dropdown `chatrlabs-omni-turbo-8step-fp32 @ 1.0`, `8 Steps`, `CFG 1.0`, `euler / simple` sowie `Arbeitsauflösung 1280` (ca. 6–8× schneller als 35 Steps in voller Originalauflösung). Prompt, Maske, `Denoising Strength`, `Haut-Korn (Grain)` und `LoRA 1` (Omni-LoRA) bleiben unberührt — auch wenn danach ein anderes Kontur-Inpaint-Preset gewählt wird.
-- **Zwei Masken-Modi (parallel umschaltbar):**
-  - **Auto-Maske per Prompt (Florence-2 + SAM2, Standard):** Regulärer Bild-Upload + englischer Masken-Prompt (`shirt`, `t-shirt`, `top`, `clothing`, `dress`, `jeans`) + optionaler Objekt-Index + Button **`Nur Maske testen (Vorschau)`**. Der `gr.ImageEditor` bleibt im Auto-Modus ausgeblendet (Gradio-6-Upload-Loop-Workaround).
-  - **Manuell per Pinsel / Masken-Upload:** Aktiviert `gr.ImageEditor` zum direkten Übermalen auf `image 1` sowie optionalen Upload einer binären Maske.
-- **8 Kontur-Inpaint-Presets (`gr.Dropdown` mit `.change()`-Event):**
-  Alle Felder bleiben nach Preset-Auswahl frei editierbar. Die 5 Körper-Presets (`1.`–`5.`) arbeiten ohne 2. Referenzbild über explizite `<image1>`-Referenzierung (Hautton-, Poren-, Licht- und Grain-Abgleich zur sichtbaren Haut von `<image1>`), setzen `Denoise = 1.00` (nutzt das native leere Edit-Latent `[TextEncodeQwenImage21, 2]` statt `VAEEncode`) und befüllen den `Masken-Prompt` für Auto-Maske gleich passend mit. Die 2 Stoff-Kontur-Presets (`6.` und `7.`) halten `VAEEncode` aktiv (`Denoise 0.74` bzw. `0.70`, engeres `Mask Grow = 4 px` / `Mask Blur = 12 px`) und arbeiten gezielt nur den Stoff, Faltenwurf und Konturen samt realistischer Haut bzw. Unterkleidung darunter heraus (inkl. eigenem Negativ-Prompt). `ColorMatch` ist im Image/Workflow nicht als Node installiert; weiche Übergänge und Textur werden über `GrowMask` + `ImageBlur` + `ImageAddNoise` (`Haut-Korn (Grain)`) vor `ImageCompositeMasked` gesteuert.
+### Integriertes Inpainting in `Qwen-Image-2.1 (Bild-Edit / T2I)`
+Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umschaltbare Modi bereit (`Modus (Edit / Inpainting)`), die alle Presets (`Turbo`, `turbonu`, `Max-Qualität`, `nacktscanner`, `nacktscanner quality`), den Schalter `Turbo-Modus (8 Steps)`, `Denoising Strength` sowie optional `<image2>` direkt unterstützen:
+- **`Standard (Vollbild-Edit / T2I)`:** Klassischer Vollbild-Edit, Multi-Referenz-Edit (`<image2>`), Bulk-Stapelverarbeitung oder Text-to-Image.
+- **`Inpainting per Prompt (Auto-Maske: Florence-2 + SAM2)`:** Regulärer Bild-Upload (einzeln oder im Bulk-Modus) + englischer Masken-Prompt (`clothing`, `shirt`, `dress`, `pants`) + optionaler Objekt-Index + Button **`Nur Maske testen (Vorschau)`**. Die Maske wird per `GrowMask` + `ImageBlur` weichgezeichnet und per `ImageCompositeMasked` auf das unberührte Originalfoto zurückgestitcht (`qwen21_inpaint`).
+- **`Manuelles Inpainting (Pinsel / Masken-Upload)`:** Aktiviert `gr.ImageEditor` zum direkten Übermalen auf dem Bild sowie einen optionalen Upload für eine fertige binäre Maske. Bereiche außerhalb der Maske bleiben zu 100 % unverändert.
+- **Masken-Regler:** **`Mask Blur (px)`** (`0–32`, Standard `16`) für weiche Übergänge und **`Mask Grow (px)`** (`0–24`, Standard `8`) zur Maskenerweiterung vor dem Feathering.
 
-| Preset | Denoise | Mask Blur | Mask Grow | Omni-LoRA (`LoRA 1`) | Grain | Masken-Prompt | Haupt-Prompt |
-| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| `Kleidung (Falten & Konturen)` | `0.45` | `18 px` | `6 px` | `None (0.00)` | `0.00` | `clothing` | Leer + Kleidungs-Placeholder |
-| `1. Oberkörper Front` | `1.00` | `22 px` | `10 px` | `0.90` | `0.03` | `shirt, top, upper body clothing` | Auto-Prompt (`<image1>`, Oberkörper Front) |
-| `2. Ganzer Körper Front` | `1.00` | `24 px` | `12 px` | `1.00` | `0.03` | `clothing` | Auto-Prompt (`<image1>`, Ganzer Körper Front) |
-| `3. Unterkörper Hinten` | `1.00` | `22 px` | `10 px` | `0.90` | `0.03` | `pants, skirt, shorts, lower body clothing` | Auto-Prompt (`<image1>`, Unterkörper Hinten) |
-| `4. Ganzer Körper Hinten` | `1.00` | `24 px` | `12 px` | `1.00` | `0.03` | `clothing` | Auto-Prompt (`<image1>`, Ganzer Körper Hinten) |
-| `5. Ganzer Körper (Universal)` | `1.00` | `25 px` | `12 px` | `1.00` | `0.03` | `clothing` | Auto-Prompt (`<image1>`, Universal) |
-| `6. Stoff-Konturen & Falten (Haut darunter)` | `0.74` | `12 px` | `4 px` | `0.68` | `0.02` | `clothing` | Auto-Prompt (`<image1>`, feiner transparenter Stoff + Falten + Haut darunter + gezielter Negativ-Prompt) |
-| `7. Stoff-Konturen & Falten (Unterkleidung darunter)` | `0.70` | `12 px` | `4 px` | `0.55` | `0.02` | `clothing` | Auto-Prompt (`<image1>`, feiner transparenter Oberstoff + Falten + Unterkleidung darunter + gezielter Negativ-Prompt) |
-
-- **Feinjustierung für Preset `6.` & `7.`:**
-  - **`Denoise 0.55–0.65`:** Maximale Stofferhaltung, dezente Konturen und schärfere Faltenbetonung.
-  - **`Denoise 0.70–0.74` (Standard):** Ausgewogene Stofftransparenz mit erhaltenen Falten und realistischer Haut bzw. Unterkleidung darunter.
-  - **`Denoise 0.80–0.88`:** Stärkere Sichtbarkeit von Haut/Unterkleidung bei weiterhin verankerten Original-Konturen.
-  - **Masken-Prompt eingrenzen:** Bei Bedarf auf einzelne Kleidungsstücke wie `shirt, top`, `dress` oder `jeans, pants` setzen und vorab per **`Nur Maske testen (Vorschau)`** prüfen.
-
-- **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi. Alle **Sofort abbrechen**-Buttons (Qwen Edit, Kontur-Inpaint, Wan 2.2 I2V) sowie der globale Button **`Sofort stoppen (ComfyUI)`** in der Kopfleiste unterbrechen laufende ComfyUI-Generierungen direkt im aktuellen Step via `POST /interrupt` + `POST /queue {"clear": true}` (bereits fertige Bilder einer Serie bleiben erhalten).
+- **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi. Alle **Sofort abbrechen**-Buttons (Qwen-Image-2.1, Wan 2.2 I2V) sowie der globale Button **`Sofort stoppen (ComfyUI)`** in der Kopfleiste unterbrechen laufende ComfyUI-Generierungen direkt im aktuellen Step via `POST /interrupt` + `POST /queue {"clear": true}` (bereits fertige Bilder einer Serie bleiben erhalten).
 - **Tab `Output-Viewer (Live)` (Port `7860`, kein extra Port nötig):** Zeigt live alle Bilder und Videos aus `/workspace/output` (neueste zuerst, automatischer flackerfreier 5-Sekunden-Refresh via `queue=False`). Funktioniert auch **während** laufender Generierungen im selben oder einem zweiten Browser-Tab auf Port `7860` — inkl. Dateinamen-/Ordner-Filter, Anzeige-Limit (`24/50/100/200/Alle`), Klick-Großansicht mit Auflösung/Dateigröße/Zeitstempel, MP4/WebM-Video-Vorschau und ZIP-Download der angezeigten Bilder (`allowed_paths=[str(OUTPUT_DIR)]`).
 
 ### Praxis-Tipps: Geschwindigkeit & Körperproportionen
@@ -138,7 +119,7 @@ Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/Comf
 - **Zu große Körperteile verhindern:**
   - **Omni-LoRA `Stärke 1`** von `0.80` auf **`0.45–0.65`** absenken (größter Hebel gegen LoRA-Bias).
   - Im Modus **Max-Qualität** (`CFG 2.5–3.5`, `CFGNorm 1.0`) arbeiten, damit der Negativ-Prompt aktiv bleibt (`exaggerated proportions, oversized anatomy, enlarged breasts, altered body shape, ...`).
-  - Im Änderungs-Prompt explizit auf `<image1>` verankern (`keeping the exact same slim body silhouette, exact original natural body proportions, do not enlarge any body parts`) oder für feste Außensilhouetten in **Kontur- & Falten-Inpaint** wechseln.
+  - Im Änderungs-Prompt explizit auf `<image1>` verankern (`keeping the exact same slim body silhouette, exact original natural body proportions, do not enlarge any body parts`) oder den integrierten Inpainting-Modus (`Inpainting per Prompt` oder `Manuelles Inpainting`) nutzen, um den Bereich außerhalb der Maske unverändert zu halten.
 
 ### Wan 2.2 I2V 14B (`workflows/wan22_i2v_api.json`)
 - **Node-Kette (Dual-Expert MoE):**

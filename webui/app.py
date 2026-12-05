@@ -40,12 +40,6 @@ QWEN_WORKFLOW_PATH = Path(
         "QWEN_WORKFLOW_PATH", "/workspace/workflows/qwen_21_edit_api.json"
     )
 )
-QWEN_INPAINT_WORKFLOW_PATH = Path(
-    os.environ.get(
-        "QWEN_INPAINT_WORKFLOW_PATH",
-        "/workspace/workflows/qwen_21_contour_inpaint_api.json",
-    )
-)
 WAN_WORKFLOW_PATH = Path(
     os.environ.get(
         "WAN_WORKFLOW_PATH", "/workspace/workflows/wan22_i2v_api.json"
@@ -61,7 +55,6 @@ GENERATION_TIMEOUT_S = float(os.environ.get("GENERATION_TIMEOUT_S", "1200"))
 
 MODEL_QWEN = "Qwen-Image-2.1 (Bild-Edit / T2I)"
 MODEL_WAN = "Wan 2.2 I2V 14B (Bild → Video)"
-MODEL_QWEN_INPAINT = "Qwen-Image-2.1 (Kontur- & Falten-Inpaint)"
 
 LORA_EXTENSIONS = {".safetensors", ".pt", ".ckpt"}
 OUTPUT_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -85,7 +78,6 @@ QWEN_TURBO_STEPS = 8
 QWEN_TURBO_CFG = 1.0
 QWEN_TURBO_SAMPLER = "euler"
 QWEN_TURBO_SCHEDULER = "simple"
-QWEN_INPAINT_TURBO_RESOLUTION = 1280
 QWEN_SAMPLER_CHOICES = [
     "res_multistep",
     "euler",
@@ -153,210 +145,35 @@ QWEN_REQUIRED_NODE_IDS = (
     QWEN_NODE_SAVE_IMAGE,
 )
 
-# --- Qwen-Image-2.1 Contour & Fold Inpaint constants ---
-QWEN_INPAINT_DEFAULT_DENOISE = 0.45
-QWEN_INPAINT_DEFAULT_MASK_BLUR = 18
-QWEN_INPAINT_DEFAULT_MASK_GROW = 6
-QWEN_INPAINT_DEFAULT_GRAIN = 0.0
-QWEN_INPAINT_PRESET_CLOTHES = "Kleidung (Falten & Konturen)"
-QWEN_INPAINT_PRESET_UPPER_FRONT = "1. Oberkörper Front"
-QWEN_INPAINT_PRESET_FULL_FRONT = "2. Ganzer Körper Front"
-QWEN_INPAINT_PRESET_LOWER_BACK = "3. Unterkörper Hinten"
-QWEN_INPAINT_PRESET_FULL_BACK = "4. Ganzer Körper Hinten"
-QWEN_INPAINT_PRESET_FULL_UNIVERSAL = "5. Ganzer Körper (Universal)"
-QWEN_INPAINT_PRESET_FABRIC_SKIN = "6. Stoff-Konturen & Falten (Haut darunter)"
-QWEN_INPAINT_PRESET_FABRIC_UNDERLAYER = "7. Stoff-Konturen & Falten (Unterkleidung darunter)"
-QWEN_INPAINT_FABRIC_SKIN_NEG = (
-    "plastic skin, waxy skin, airbrushed, overly smooth skin, glossy skin, "
-    "cgi, 3d render, doll, beauty filter, retouched, oversaturated, "
-    "thick opaque fabric, flattened folds, missing creases, altered silhouette, "
-    "distorted anatomy, oversized anatomy, enlarged body parts"
-)
-QWEN_INPAINT_FABRIC_UNDERLAYER_NEG = (
-    "plastic skin, waxy skin, airbrushed, overly smooth skin, glossy skin, "
-    "cgi, 3d render, doll, beauty filter, retouched, oversaturated, "
-    "thick opaque fabric, flattened folds, missing creases, altered silhouette, "
-    "distorted anatomy, oversized anatomy, enlarged body parts, "
-    "fully nude, missing underwear"
-)
-QWEN_INPAINT_PRESET_CHOICES = [
-    QWEN_INPAINT_PRESET_CLOTHES,
-    QWEN_INPAINT_PRESET_UPPER_FRONT,
-    QWEN_INPAINT_PRESET_FULL_FRONT,
-    QWEN_INPAINT_PRESET_LOWER_BACK,
-    QWEN_INPAINT_PRESET_FULL_BACK,
-    QWEN_INPAINT_PRESET_FULL_UNIVERSAL,
-    QWEN_INPAINT_PRESET_FABRIC_SKIN,
-    QWEN_INPAINT_PRESET_FABRIC_UNDERLAYER,
+# --- Qwen-Image-2.1 Inpainting (Prompt Auto-Mask & Manual) constants ---
+QWEN_MODE_STANDARD = "Standard (Vollbild-Edit / T2I)"
+QWEN_MODE_INPAINT_PROMPT = "Inpainting per Prompt (Auto-Maske: Florence-2 + SAM2)"
+QWEN_MODE_INPAINT_MANUAL = "Manuelles Inpainting (Pinsel / Masken-Upload)"
+QWEN_MODE_CHOICES = [
+    QWEN_MODE_STANDARD,
+    QWEN_MODE_INPAINT_PROMPT,
+    QWEN_MODE_INPAINT_MANUAL,
 ]
-QWEN_INPAINT_CLOTHES_PLACEHOLDER = (
-    "z. B. sheer black lace bralette fabric, realistic textile weave, preserving natural folds and shadows"
-)
-QWEN_INPAINT_PRESETS: dict[str, dict[str, Any]] = {
-    QWEN_INPAINT_PRESET_CLOTHES: {
-        "denoise": 0.45,
-        "mask_blur": 18,
-        "mask_grow": 6,
-        "use_omni": False,
-        "omni_strength": 0.0,
-        "grain": 0.0,
-        "mask_prompt": "clothing",
-        "prompt": "",
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-    QWEN_INPAINT_PRESET_UPPER_FRONT: {
-        "denoise": 1.0,
-        "mask_blur": 22,
-        "mask_grow": 10,
-        "use_omni": True,
-        "omni_strength": 0.90,
-        "grain": 0.03,
-        "mask_prompt": "shirt, top, upper body clothing",
-        "prompt": (
-            "Edit <image1>: replace the upper-body garment on the person in <image1> with natural bare torso and chest skin, "
-            "keeping natural unenhanced proportions, relaxed soft tissue gravity and subtle natural asymmetry. "
-            "Match the exact skin tone, fine pores, ambient lighting, shadows and camera grain of the visible neck, "
-            "shoulders and arms in <image1>. Keep face, hair, arms, lower clothing and background of <image1> unchanged."
-        ),
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-    QWEN_INPAINT_PRESET_FULL_FRONT: {
-        "denoise": 1.0,
-        "mask_blur": 24,
-        "mask_grow": 12,
-        "use_omni": True,
-        "omni_strength": 1.00,
-        "grain": 0.03,
-        "mask_prompt": "clothing",
-        "prompt": (
-            "Edit <image1>: replace the clothing on the person in <image1> with a full bare body from the front, "
-            "keeping natural realistic proportions, soft tissue gravity, natural skin folds and subtle skin texture. "
-            "Match the exact skin tone, pores, ambient lighting, shadows and camera noise of the visible face, "
-            "neck, arms and hands in <image1>. Keep face, hair, exact pose and background of <image1> unchanged."
-        ),
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-    QWEN_INPAINT_PRESET_LOWER_BACK: {
-        "denoise": 1.0,
-        "mask_blur": 22,
-        "mask_grow": 10,
-        "use_omni": True,
-        "omni_strength": 0.90,
-        "grain": 0.03,
-        "mask_prompt": "pants, skirt, shorts, lower body clothing",
-        "prompt": (
-            "Edit <image1>: replace the lower-body garment on the person in <image1> with natural bare lower back, hips and upper legs from behind, "
-            "keeping realistic contours, soft tissue shape, subtle skin texture and natural creases. "
-            "Match the exact skin tone, ambient lighting, shadows and camera grain of the visible back, waist and legs in <image1>. "
-            "Keep upper body, pose and background of <image1> unchanged."
-        ),
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-    QWEN_INPAINT_PRESET_FULL_BACK: {
-        "denoise": 1.0,
-        "mask_blur": 24,
-        "mask_grow": 12,
-        "use_omni": True,
-        "omni_strength": 1.00,
-        "grain": 0.03,
-        "mask_prompt": "clothing",
-        "prompt": (
-            "Edit <image1>: replace the clothing on the person in <image1> with a full bare body from behind including back, waist, hips and legs, "
-            "keeping natural proportions, realistic contours, subtle skin pores and natural creases. "
-            "Match the exact skin tone, ambient lighting, shadows and camera grain of the visible neck, shoulders and arms in <image1>. "
-            "Keep head, hair, exact pose and background of <image1> unchanged."
-        ),
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-    QWEN_INPAINT_PRESET_FULL_UNIVERSAL: {
-        "denoise": 1.0,
-        "mask_blur": 25,
-        "mask_grow": 12,
-        "use_omni": True,
-        "omni_strength": 1.00,
-        "grain": 0.03,
-        "mask_prompt": "clothing",
-        "prompt": (
-            "Edit <image1>: replace the clothing on the person in <image1> with a natural bare body in the exact pose and camera angle of <image1>, "
-            "keeping realistic unenhanced proportions, natural gravity, subtle skin folds and authentic skin texture. "
-            "Match the exact skin tone, ambient room lighting, shadows and camera noise of all visible skin areas in <image1>. "
-            "Keep face, hair, limbs and background of <image1> unchanged."
-        ),
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-    QWEN_INPAINT_PRESET_FABRIC_SKIN: {
-        "denoise": 0.74,
-        "mask_blur": 12,
-        "mask_grow": 4,
-        "use_omni": True,
-        "omni_strength": 0.68,
-        "grain": 0.02,
-        "mask_prompt": "clothing",
-        "negative_prompt": QWEN_INPAINT_FABRIC_SKIN_NEG,
-        "prompt": (
-            "Edit <image1>: refine only the masked clothing fabric in <image1>, preserving the exact garment cut, silhouette, seams, natural folds, tension creases, and original shadow patterns. "
-            "Make the existing fabric ultra-thin, delicately sheer, and form-fitting so every textile fold, weave texture, and contour is sharply defined while naturally revealing realistic bare human skin and subtle anatomical contours directly beneath the fabric, strictly following the original body shape and shadows of <image1>. "
-            "Match the exact skin tone, fine pores, ambient lighting, color temperature, and camera grain of visible skin in <image1>. "
-            "Keep face, hair, uncovered skin, pose, body proportions, and background of <image1> completely unchanged."
-        ),
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-    QWEN_INPAINT_PRESET_FABRIC_UNDERLAYER: {
-        "denoise": 0.70,
-        "mask_blur": 12,
-        "mask_grow": 4,
-        "use_omni": True,
-        "omni_strength": 0.55,
-        "grain": 0.02,
-        "mask_prompt": "clothing",
-        "negative_prompt": QWEN_INPAINT_FABRIC_UNDERLAYER_NEG,
-        "prompt": (
-            "Edit <image1>: refine only the masked outer clothing fabric in <image1>, preserving the exact garment cut, silhouette, seams, natural folds, tension creases, and original shadow patterns. "
-            "Make the existing outer fabric fine, softly translucent, and form-fitting so every textile fold, weave texture, and contour is sharply defined, naturally revealing realistic underlying clothing or fitted undergarments (subtle straps, seams, fabric edges, and soft shadow contours) and natural skin tone beneath the outer garment strictly following the original body shape and shadows of <image1>. "
-            "Match the exact lighting, color temperature, skin tone of visible skin, and camera grain of <image1>. "
-            "Keep face, hair, uncovered skin, pose, body proportions, and background of <image1> completely unchanged."
-        ),
-        "placeholder": QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-    },
-}
-QWEN_INPAINT_MASK_MODE_PROMPT = "Auto-Maske per Prompt (Florence-2 + SAM2)"
-QWEN_INPAINT_MASK_MODE_MANUAL = "Manuell per Pinsel / Masken-Upload"
-QWEN_INPAINT_DEFAULT_MASK_PROMPT = "clothing"
-QWEN_INPAINT_FLORENCE_MODEL = "microsoft/Florence-2-large"
-QWEN_INPAINT_SAM2_MODEL = "sam2.1_hiera_base_plus.safetensors"
+QWEN_DEFAULT_MASK_PROMPT = "clothing"
+QWEN_DEFAULT_MASK_BLUR = 16
+QWEN_DEFAULT_MASK_GROW = 8
+QWEN_FLORENCE_MODEL = "microsoft/Florence-2-large"
+QWEN_SAM2_MODEL = "sam2.1_hiera_base_plus.safetensors"
 
-QWEN_INPAINT_NODE_SCALE_WORK = "13"
-QWEN_INPAINT_NODE_VAE_ENCODE = "14"
-QWEN_INPAINT_NODE_SCALE_OUT = "15"
-QWEN_INPAINT_NODE_LOAD_MASK = "16"
-QWEN_INPAINT_NODE_IMAGE_TO_MASK = "17"
-QWEN_INPAINT_NODE_GROW_MASK = "18"
-QWEN_INPAINT_NODE_MASK_TO_IMAGE = "19"
-QWEN_INPAINT_NODE_MASK_BLUR = "20"
-QWEN_INPAINT_NODE_BLUR_TO_MASK = "21"
-QWEN_INPAINT_NODE_COMPOSITE = "22"
-QWEN_INPAINT_NODE_GRAIN = "23"
-QWEN_INPAINT_NODE_FLORENCE_LOADER = "30"
-QWEN_INPAINT_NODE_FLORENCE_RUN = "31"
-QWEN_INPAINT_NODE_FLORENCE_COORDS = "32"
-QWEN_INPAINT_NODE_SAM2_LOADER = "33"
-QWEN_INPAINT_NODE_SAM2_SEG = "34"
-QWEN_INPAINT_NODE_MASK_PREVIEW = "35"
-
-QWEN_INPAINT_REQUIRED_NODE_IDS = (
-    *QWEN_REQUIRED_NODE_IDS,
-    QWEN_INPAINT_NODE_SCALE_WORK,
-    QWEN_INPAINT_NODE_VAE_ENCODE,
-    QWEN_INPAINT_NODE_SCALE_OUT,
-    QWEN_INPAINT_NODE_LOAD_MASK,
-    QWEN_INPAINT_NODE_IMAGE_TO_MASK,
-    QWEN_INPAINT_NODE_GROW_MASK,
-    QWEN_INPAINT_NODE_MASK_TO_IMAGE,
-    QWEN_INPAINT_NODE_MASK_BLUR,
-    QWEN_INPAINT_NODE_BLUR_TO_MASK,
-    QWEN_INPAINT_NODE_COMPOSITE,
-    QWEN_INPAINT_NODE_GRAIN,
-)
+QWEN_NODE_LOAD_MASK = "16"
+QWEN_NODE_IMAGE_TO_MASK = "17"
+QWEN_NODE_GROW_MASK = "18"
+QWEN_NODE_MASK_TO_IMAGE = "19"
+QWEN_NODE_MASK_BLUR = "20"
+QWEN_NODE_BLUR_TO_MASK = "21"
+QWEN_NODE_COMPOSITE = "22"
+QWEN_NODE_SCALE_OUT = "24"
+QWEN_NODE_FLORENCE_LOADER = "30"
+QWEN_NODE_FLORENCE_RUN = "31"
+QWEN_NODE_FLORENCE_COORDS = "32"
+QWEN_NODE_SAM2_LOADER = "33"
+QWEN_NODE_SAM2_SEG = "34"
+QWEN_NODE_MASK_PREVIEW = "35"
 
 # --- Wan 2.2 I2V 14B constants ---
 WAN_MODE_LIGHTNING = "Lightning 4-Step (schnell, ~60–90 s, CFG 1.0)"
@@ -604,12 +421,13 @@ def _model_family(model_choice: str) -> str:
 
 
 def on_model_change(
-    selected_model: str, prev_model: str | None = None
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, str, str]:
-    """Switch visible UI panels across Qwen Edit, Qwen Contour Inpaint, and Wan 2.2 I2V with smart VRAM free."""
-    is_qwen_edit = selected_model == MODEL_QWEN
-    is_qwen_inpaint = selected_model == MODEL_QWEN_INPAINT
+    selected_model: str,
+    prev_model: str | None = None,
+    qwen_mode: str = QWEN_MODE_STANDARD,
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, str, str]:
+    """Switch visible UI panels between Qwen-Image-2.1 and Wan 2.2 I2V with smart VRAM free."""
     is_wan = selected_model == MODEL_WAN
+    show_mask_preview = (not is_wan) and (qwen_mode != QWEN_MODE_STANDARD)
 
     prev_family = _model_family(prev_model or MODEL_QWEN)
     next_family = _model_family(selected_model)
@@ -619,18 +437,14 @@ def on_model_change(
         prefix = "Modell gewechselt" if ok else "Modell gewechselt (VRAM-Unload Warnung)"
         status = f"{prefix}: {selected_model}\n{free_msg}"
     else:
-        status = (
-            f"Profil gewechselt: {selected_model}\n"
-            "Qwen-Image-2.1 bleibt im GPU-VRAM geladen (kein /free zwischen den beiden Qwen-Profilen)."
-        )
+        status = f"Aktives Modell: {selected_model}"
 
     return (
-        gr.update(visible=is_qwen_edit),
+        gr.update(visible=not is_wan),
         gr.update(visible=is_wan),
-        gr.update(visible=is_qwen_inpaint),
         gr.update(visible=not is_wan),
         gr.update(visible=not is_wan),
-        gr.update(visible=is_qwen_inpaint),
+        gr.update(visible=show_mask_preview),
         gr.update(visible=not is_wan),
         gr.update(visible=is_wan),
         selected_model,
@@ -638,19 +452,27 @@ def on_model_change(
     )
 
 
-def on_qwen_inpaint_mask_mode_change(mask_mode: str) -> tuple[Any, Any]:
-    """Show prompt auto-masking image or manual ImageEditor based on mask source."""
-    is_prompt = mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT
-    return gr.update(visible=is_prompt), gr.update(visible=not is_prompt)
+def on_qwen_mode_change(mode: str) -> tuple[Any, Any, Any, Any, Any, Any]:
+    """Switch Qwen-Image-2.1 input/masking controls across Standard, Prompt-Inpaint, and Manual-Inpaint."""
+    is_prompt = mode == QWEN_MODE_INPAINT_PROMPT
+    is_manual = mode == QWEN_MODE_INPAINT_MANUAL
+    is_inpaint = is_prompt or is_manual
+    return (
+        gr.update(visible=not is_manual),
+        gr.update(visible=not is_manual),
+        gr.update(visible=is_prompt),
+        gr.update(visible=is_manual),
+        gr.update(visible=is_inpaint),
+        gr.update(visible=is_inpaint),
+    )
 
 
 def send_qwen_image_to_wan(
     last_qwen_img: Image.Image | None,
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
     """Transfer the last generated Qwen image to Wan 2.2 I2V start image and switch mode."""
     if last_qwen_img is None:
         return (
-            gr.update(),
             gr.update(),
             gr.update(),
             gr.update(),
@@ -671,7 +493,6 @@ def send_qwen_image_to_wan(
         gr.update(value=last_qwen_img.convert("RGB")),
         gr.update(visible=False),
         gr.update(visible=True),
-        gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=False),
@@ -1115,76 +936,6 @@ def _resolve_qwen_turbo_params(
     )
 
 
-def apply_qwen_inpaint_preset(
-    preset: str,
-    turbo_enabled: bool = False,
-) -> tuple[Any, ...]:
-    """Apply one of the 8 Qwen Contour Inpaint presets and prefill sliders plus main prompt."""
-    choices, lora_2_val, lora_2_strength, used_steps, used_cfg, used_sampler, used_scheduler = (
-        _resolve_qwen_turbo_params(bool(turbo_enabled))
-    )
-    omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
-
-    preset_key = preset if preset in QWEN_INPAINT_PRESETS else QWEN_INPAINT_PRESET_CLOTHES
-    cfg = QWEN_INPAINT_PRESETS[preset_key]
-
-    denoise = float(cfg["denoise"])
-    blur = int(cfg["mask_blur"])
-    grow = int(cfg["mask_grow"])
-    grain = float(cfg["grain"])
-
-    if cfg["use_omni"]:
-        lora_val = omni
-        lora_strength = float(cfg["omni_strength"]) if lora_val != "None" else 0.0
-    else:
-        lora_val = "None"
-        lora_strength = 0.0
-
-    used_res = QWEN_INPAINT_TURBO_RESOLUTION if turbo_enabled else QWEN_DEFAULT_RESOLUTION
-    mode_label = (
-        f"Turbo: an ({used_steps} Steps, CFG {used_cfg:.1f}, {used_res}px)"
-        if turbo_enabled
-        else f"Qualität: {used_steps} Steps, CFG {used_cfg:.1f}"
-    )
-
-    mask_prompt_val = str(cfg.get("mask_prompt", QWEN_INPAINT_DEFAULT_MASK_PROMPT))
-    neg_prompt_val = str(cfg.get("negative_prompt", QWEN_REALISM_NEG_DEFAULT))
-    prompt_update = gr.update(
-        value=str(cfg["prompt"]),
-        placeholder=str(cfg.get("placeholder", QWEN_INPAINT_CLOTHES_PLACEHOLDER)),
-    )
-    neg_prompt_update = gr.update(value=neg_prompt_val)
-    mask_prompt_update = gr.update(value=mask_prompt_val)
-    status = (
-        f"Kontur-Inpaint-Preset aktiv: {preset_key} | {mode_label} | "
-        f"Denoise: {denoise:.2f} | Mask Blur: {blur} px | Mask Grow: {grow} px | "
-        f"LoRA 1: {lora_val} ({lora_strength:.2f}) | Haut-Korn: {grain:.2f} | "
-        f"Masken-Prompt: '{mask_prompt_val}'"
-    )
-
-    return (
-        gr.update(value=denoise),
-        gr.update(value=blur),
-        gr.update(value=grow),
-        gr.Dropdown(choices=choices, value=lora_val),
-        gr.update(value=lora_strength),
-        gr.Dropdown(choices=choices, value=lora_2_val),
-        gr.update(value=lora_2_strength),
-        gr.update(value=grain),
-        gr.update(value=used_steps),
-        gr.update(value=used_cfg),
-        gr.update(value=used_sampler),
-        gr.update(value=used_scheduler),
-        gr.update(value=QWEN_DEFAULT_CFG_NORM),
-        gr.update(value=True),
-        gr.update(value=used_res),
-        prompt_update,
-        neg_prompt_update,
-        mask_prompt_update,
-        status,
-    )
-
-
 def toggle_qwen_turbo(turbo_enabled: bool) -> tuple[Any, ...]:
     """Toggle 8-Step Turbo mode in Qwen Edit without changing prompt, denoise, or LoRA 1."""
     choices, turbo_lora, turbo_strength, steps, cfg, sampler, scheduler = (
@@ -1213,41 +964,6 @@ def toggle_qwen_turbo(turbo_enabled: bool) -> tuple[Any, ...]:
         gr.update(value=cfg),
         gr.update(value=sampler),
         gr.update(value=scheduler),
-        status,
-    )
-
-
-def toggle_qwen_inpaint_turbo(turbo_enabled: bool) -> tuple[Any, ...]:
-    """Toggle 8-Step Turbo mode in Qwen Contour Inpaint without changing prompt, denoise, mask, or LoRA 1."""
-    choices, turbo_lora, turbo_strength, steps, cfg, sampler, scheduler = (
-        _resolve_qwen_turbo_params(bool(turbo_enabled))
-    )
-    used_res = QWEN_INPAINT_TURBO_RESOLUTION if turbo_enabled else QWEN_DEFAULT_RESOLUTION
-    if turbo_enabled:
-        warn = (
-            ""
-            if turbo_lora != "None"
-            else f" (Hinweis: {QWEN_TURBO_LORA} nicht gefunden!)"
-        )
-        status = (
-            f"Kontur-Inpaint Turbo-Modus (8 Steps) aktiviert: {steps} Steps, CFG {cfg:.1f}, "
-            f"{sampler}/{scheduler}, Arbeits-Auflösung {used_res}, LoRA 2: {turbo_lora} ({turbo_strength:.1f}){warn}. "
-            "Preset-Prompt, Denoise, Maske & LoRA 1 bleiben unverändert."
-        )
-    else:
-        status = (
-            f"Kontur-Inpaint Turbo-Modus deaktiviert (Qualität: {steps} Steps, CFG {cfg:.1f}, "
-            f"{sampler}/{scheduler}, Arbeits-Auflösung {used_res}, LoRA 2: None). "
-            "Preset-Prompt, Denoise, Maske & LoRA 1 bleiben unverändert."
-        )
-    return (
-        gr.Dropdown(choices=choices, value=turbo_lora),
-        gr.update(value=turbo_strength),
-        gr.update(value=steps),
-        gr.update(value=cfg),
-        gr.update(value=sampler),
-        gr.update(value=scheduler),
-        gr.update(value=used_res),
         status,
     )
 
@@ -1310,15 +1026,6 @@ def load_qwen_workflow_template(
 ) -> dict[str, Any]:
     """Load and structurally verify workflows/qwen_21_edit_api.json."""
     return _load_workflow_json(path, QWEN_REQUIRED_NODE_IDS, "Qwen-Image-2.1")
-
-
-def load_qwen_inpaint_workflow_template(
-    path: Path = QWEN_INPAINT_WORKFLOW_PATH,
-) -> dict[str, Any]:
-    """Load and structurally verify workflows/qwen_21_contour_inpaint_api.json."""
-    return _load_workflow_json(
-        path, QWEN_INPAINT_REQUIRED_NODE_IDS, "Qwen-Image-2.1 Kontur-Inpaint"
-    )
 
 
 def compute_qwen_work_dimensions(
@@ -1461,6 +1168,159 @@ def validate_workflow_against_object_info(
     return errors
 
 
+def _attach_florence_sam2_mask_nodes(
+    prompt_graph: dict[str, Any],
+    mask_prompt: str,
+    mask_index: str = "",
+) -> None:
+    """Attach verified Florence-2 phrase-grounding + SAM2 segmentation nodes (30..34)."""
+    clean_prompt = (mask_prompt or "").strip()
+    if not clean_prompt:
+        raise ValueError("Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress').")
+
+    prompt_graph[QWEN_NODE_FLORENCE_LOADER] = {
+        "class_type": "DownloadAndLoadFlorence2Model",
+        "inputs": {
+            "model": QWEN_FLORENCE_MODEL,
+            "precision": "bf16",
+            "convert_to_safetensors": False,
+        },
+        "_meta": {"title": "Load Florence-2 Model"},
+    }
+    prompt_graph[QWEN_NODE_FLORENCE_RUN] = {
+        "class_type": "Florence2Run",
+        "inputs": {
+            "image": [QWEN_NODE_LOAD_IMAGE, 0],
+            "florence2_model": [QWEN_NODE_FLORENCE_LOADER, 0],
+            "text_input": clean_prompt,
+            "task": "caption_to_phrase_grounding",
+            "fill_mask": True,
+            "keep_model_loaded": False,
+            "max_new_tokens": 1024,
+            "num_beams": 3,
+            "do_sample": False,
+            "output_mask_select": "",
+            "seed": 1,
+        },
+        "_meta": {"title": "Florence-2 Phrase Grounding"},
+    }
+    prompt_graph[QWEN_NODE_FLORENCE_COORDS] = {
+        "class_type": "Florence2toCoordinates",
+        "inputs": {
+            "data": [QWEN_NODE_FLORENCE_RUN, 3],
+            "index": (mask_index or "").strip(),
+            "batch": False,
+        },
+        "_meta": {"title": "Florence-2 to SAM2 BBoxes"},
+    }
+    prompt_graph[QWEN_NODE_SAM2_LOADER] = {
+        "class_type": "DownloadAndLoadSAM2Model",
+        "inputs": {
+            "model": QWEN_SAM2_MODEL,
+            "segmentor": "single_image",
+            "device": "cuda",
+            "precision": "bf16",
+        },
+        "_meta": {"title": "Load SAM2.1 Model"},
+    }
+    prompt_graph[QWEN_NODE_SAM2_SEG] = {
+        "class_type": "Sam2Segmentation",
+        "inputs": {
+            "sam2_model": [QWEN_NODE_SAM2_LOADER, 0],
+            "image": [QWEN_NODE_LOAD_IMAGE, 0],
+            "keep_model_loaded": False,
+            "bboxes": [QWEN_NODE_FLORENCE_COORDS, 1],
+            "individual_objects": True,
+        },
+        "_meta": {"title": "SAM2 Segmentation"},
+    }
+
+
+def _configure_mask_grow_blur_preview(
+    prompt_graph: dict[str, Any],
+    mask_source_ref: list[Any],
+    mask_blur: int,
+    mask_grow: int,
+) -> list[Any]:
+    """Configure GrowMask + optional ImageBlur + PreviewImage (35) and return final MASK ref."""
+    prompt_graph[QWEN_NODE_GROW_MASK] = {
+        "class_type": "GrowMask",
+        "inputs": {
+            "mask": mask_source_ref,
+            "expand": max(0, int(mask_grow)),
+            "tapered_corners": True,
+        },
+        "_meta": {"title": "Grow Mask"},
+    }
+    prompt_graph[QWEN_NODE_MASK_TO_IMAGE] = {
+        "class_type": "MaskToImage",
+        "inputs": {"mask": [QWEN_NODE_GROW_MASK, 0]},
+        "_meta": {"title": "Mask To Image (For Feather Blur / Preview)"},
+    }
+
+    used_blur = int(mask_blur)
+    if used_blur <= 0:
+        prompt_graph.pop(QWEN_NODE_MASK_BLUR, None)
+        prompt_graph.pop(QWEN_NODE_BLUR_TO_MASK, None)
+        final_mask_ref: list[Any] = [QWEN_NODE_GROW_MASK, 0]
+        preview_src_ref: list[Any] = [QWEN_NODE_MASK_TO_IMAGE, 0]
+    else:
+        blur_px = max(1, min(31, used_blur))
+        sigma = round(max(0.1, min(10.0, blur_px / 3.0)), 1)
+        prompt_graph[QWEN_NODE_MASK_BLUR] = {
+            "class_type": "ImageBlur",
+            "inputs": {
+                "image": [QWEN_NODE_MASK_TO_IMAGE, 0],
+                "blur_radius": blur_px,
+                "sigma": sigma,
+            },
+            "_meta": {"title": "Mask Feather Blur"},
+        }
+        prompt_graph[QWEN_NODE_BLUR_TO_MASK] = {
+            "class_type": "ImageToMask",
+            "inputs": {
+                "image": [QWEN_NODE_MASK_BLUR, 0],
+                "channel": "red",
+            },
+            "_meta": {"title": "Blurred Image To Mask"},
+        }
+        final_mask_ref = [QWEN_NODE_BLUR_TO_MASK, 0]
+        preview_src_ref = [QWEN_NODE_MASK_BLUR, 0]
+
+    prompt_graph[QWEN_NODE_MASK_PREVIEW] = {
+        "class_type": "PreviewImage",
+        "inputs": {"images": preview_src_ref},
+        "_meta": {"title": "Mask Preview"},
+    }
+    return final_mask_ref
+
+
+def build_qwen_auto_mask_preview_graph(
+    uploaded_image_name: str,
+    mask_prompt: str,
+    mask_index: str = "",
+    mask_blur: int = QWEN_DEFAULT_MASK_BLUR,
+    mask_grow: int = QWEN_DEFAULT_MASK_GROW,
+) -> dict[str, Any]:
+    """Build a standalone Florence-2 + SAM2 + Grow/Blur PreviewImage graph for fast mask testing."""
+    prompt_graph: dict[str, Any] = {
+        QWEN_NODE_LOAD_IMAGE: {
+            "class_type": "LoadImage",
+            "inputs": {"image": uploaded_image_name},
+            "_meta": {"title": "Load Primary Image"},
+        }
+    }
+    _attach_florence_sam2_mask_nodes(prompt_graph, mask_prompt, mask_index)
+    _configure_mask_grow_blur_preview(
+        prompt_graph,
+        [QWEN_NODE_SAM2_SEG, 0],
+        mask_blur=mask_blur,
+        mask_grow=mask_grow,
+    )
+    prompt_graph.pop(QWEN_NODE_BLUR_TO_MASK, None)
+    return prompt_graph
+
+
 def build_qwen_edit_graph(
     template: dict[str, Any],
     uploaded_image_name: str | None,
@@ -1482,8 +1342,14 @@ def build_qwen_edit_graph(
     orig_height: int | None = None,
     ref_width: int | None = None,
     ref_height: int | None = None,
+    inpaint_mode: str = QWEN_MODE_STANDARD,
+    uploaded_mask_name: str | None = None,
+    mask_prompt: str = "",
+    mask_index: str = "",
+    mask_blur: int = QWEN_DEFAULT_MASK_BLUR,
+    mask_grow: int = QWEN_DEFAULT_MASK_GROW,
 ) -> dict[str, Any]:
-    """Build a Qwen-Image-2.1 ComfyUI API graph with BF16/INT8, CFGNorm, Turbo LoRA, and optional Img2Img denoise."""
+    """Build a Qwen-Image-2.1 ComfyUI API graph with optional Prompt or Manual Inpainting + Stitch-Back."""
     prompt_graph = copy.deepcopy(template)
 
     prompt_graph[QWEN_NODE_UNET_LOADER]["inputs"]["unet_name"] = unet_name
@@ -1493,9 +1359,18 @@ def build_qwen_edit_graph(
     text_encode_inputs.pop("images.image_1", None)
     text_encode_inputs.pop("images.image_2", None)
 
+    is_inpaint = inpaint_mode in (QWEN_MODE_INPAINT_PROMPT, QWEN_MODE_INPAINT_MANUAL)
     used_denoise = max(0.05, min(1.0, float(denoise)))
     used_resolution = max(0, int(resolution))
     use_img2img_latent = bool(uploaded_image_name) and used_denoise < 0.99
+
+    if is_inpaint:
+        if not uploaded_image_name:
+            raise ValueError("Inpainting benötigt ein Eingabebild (<image1>).")
+        if not orig_width or not orig_height or int(orig_width) <= 0 or int(orig_height) <= 0:
+            raise ValueError(
+                "Inpainting benötigt gültige Bildabmessungen (orig_width, orig_height)."
+            )
 
     if uploaded_image_name:
         prompt_graph[QWEN_NODE_LOAD_IMAGE]["inputs"]["image"] = uploaded_image_name
@@ -1549,7 +1424,8 @@ def build_qwen_edit_graph(
     ks_inputs["sampler_name"] = sampler_name or QWEN_DEFAULT_SAMPLER
     ks_inputs["scheduler"] = scheduler or QWEN_DEFAULT_SCHEDULER
 
-    if use_img2img_latent:
+    need_work_scale = is_inpaint or use_img2img_latent
+    if need_work_scale:
         if not orig_width or not orig_height or int(orig_width) <= 0 or int(orig_height) <= 0:
             raise ValueError(
                 "Img2Img-Denoising (< 1.00) benötigt gültige Bildabmessungen (orig_width, orig_height)."
@@ -1567,14 +1443,6 @@ def build_qwen_edit_graph(
                 "crop": "disabled",
             },
             "_meta": {"title": "Scale Primary Image to Working Resolution (Multiple of 32)"},
-        }
-        prompt_graph[QWEN_NODE_VAE_ENCODE] = {
-            "class_type": "VAEEncode",
-            "inputs": {
-                "pixels": [QWEN_NODE_SCALE_WORK, 0],
-                "vae": [QWEN_NODE_VAE_LOADER, 0],
-            },
-            "_meta": {"title": "VAE Encode Primary Image (Img2Img Latent)"},
         }
         text_encode_inputs["images.image_1"] = [QWEN_NODE_SCALE_WORK, 0]
         text_encode_inputs["resolution"] = 0
@@ -1603,6 +1471,15 @@ def build_qwen_edit_graph(
             }
             text_encode_inputs["images.image_2"] = [QWEN_NODE_SCALE_REF, 0]
 
+    if use_img2img_latent:
+        prompt_graph[QWEN_NODE_VAE_ENCODE] = {
+            "class_type": "VAEEncode",
+            "inputs": {
+                "pixels": [QWEN_NODE_SCALE_WORK, 0],
+                "vae": [QWEN_NODE_VAE_LOADER, 0],
+            },
+            "_meta": {"title": "VAE Encode Primary Image (Img2Img Latent)"},
+        }
         ks_inputs["latent_image"] = [QWEN_NODE_VAE_ENCODE, 0]
         ks_inputs["denoise"] = used_denoise
     else:
@@ -1633,6 +1510,63 @@ def build_qwen_edit_graph(
 
     prompt_graph[QWEN_NODE_CACHE]["inputs"]["model"] = model_ref
     text_encode_inputs["clip"] = clip_ref
+
+    if is_inpaint:
+        if inpaint_mode == QWEN_MODE_INPAINT_PROMPT:
+            _attach_florence_sam2_mask_nodes(prompt_graph, mask_prompt, mask_index)
+            mask_source_ref: list[Any] = [QWEN_NODE_SAM2_SEG, 0]
+        else:
+            if not uploaded_mask_name:
+                raise ValueError("Keine Maskendatei für manuelles Inpainting vorhanden.")
+            prompt_graph[QWEN_NODE_LOAD_MASK] = {
+                "class_type": "LoadImage",
+                "inputs": {"image": uploaded_mask_name},
+                "_meta": {"title": "Load Binary Mask (White = Inpaint, Black = Keep Original)"},
+            }
+            prompt_graph[QWEN_NODE_IMAGE_TO_MASK] = {
+                "class_type": "ImageToMask",
+                "inputs": {
+                    "image": [QWEN_NODE_LOAD_MASK, 0],
+                    "channel": "red",
+                },
+                "_meta": {"title": "Image To Mask"},
+            }
+            mask_source_ref = [QWEN_NODE_IMAGE_TO_MASK, 0]
+
+        final_mask_ref = _configure_mask_grow_blur_preview(
+            prompt_graph,
+            mask_source_ref,
+            mask_blur=mask_blur,
+            mask_grow=mask_grow,
+        )
+        prompt_graph[QWEN_NODE_SCALE_OUT] = {
+            "class_type": "ImageScale",
+            "inputs": {
+                "image": [QWEN_NODE_VAE_DECODE, 0],
+                "upscale_method": "lanczos",
+                "width": int(orig_width),
+                "height": int(orig_height),
+                "crop": "disabled",
+            },
+            "_meta": {"title": "Scale Generated Result Back to Original Resolution"},
+        }
+        prompt_graph[QWEN_NODE_COMPOSITE] = {
+            "class_type": "ImageCompositeMasked",
+            "inputs": {
+                "destination": [QWEN_NODE_LOAD_IMAGE, 0],
+                "source": [QWEN_NODE_SCALE_OUT, 0],
+                "x": 0,
+                "y": 0,
+                "resize_source": True,
+                "mask": final_mask_ref,
+            },
+            "_meta": {"title": "Stitch Inpainted Area onto Untouched Original"},
+        }
+        prompt_graph[QWEN_NODE_SAVE_IMAGE]["inputs"]["images"] = [QWEN_NODE_COMPOSITE, 0]
+        prompt_graph[QWEN_NODE_SAVE_IMAGE]["inputs"]["filename_prefix"] = "qwen21_inpaint"
+    else:
+        prompt_graph[QWEN_NODE_SAVE_IMAGE]["inputs"]["images"] = [QWEN_NODE_VAE_DECODE, 0]
+        prompt_graph[QWEN_NODE_SAVE_IMAGE]["inputs"]["filename_prefix"] = "qwen21_edit"
 
     return prompt_graph
 
@@ -1687,8 +1621,8 @@ def extract_editor_image_and_mask(
 
     if mask_l.getbbox() is None:
         raise ValueError(
-            "Keine Maske erkannt – bitte den Kleidungsbereich im Editor mit dem Pinsel übermalen "
-            "(oder optional eine fertige Auto-Maske hochladen)."
+            "Keine Maske erkannt – bitte den gewünschten Bereich im Editor mit dem Pinsel übermalen "
+            "(oder optional eine fertige binäre Maske hochladen)."
         )
 
     return orig_rgb, mask_l.convert("RGB")
@@ -1700,320 +1634,10 @@ def _ensure_florence_sam2_available(object_info: dict[str, Any]) -> None:
     missing = [name for name in required if name not in object_info]
     if missing:
         raise RuntimeError(
-            "Auto-Maske per Prompt benötigt ComfyUI-Florence2 und ComfyUI-segment-anything-2 "
+            "Inpainting per Prompt benötigt ComfyUI-Florence2 und ComfyUI-segment-anything-2 "
             f"(fehlende Nodes in /object_info: {', '.join(missing)}). "
-            "Alternativ oben 'Manuell per Pinsel / Masken-Upload' wählen."
+            "Alternativ 'Manuelles Inpainting (Pinsel / Masken-Upload)' wählen."
         )
-
-
-def _attach_florence_sam2_mask_nodes(
-    prompt_graph: dict[str, Any],
-    mask_prompt: str,
-    mask_index: str = "",
-) -> None:
-    """Attach verified Florence-2 phrase-grounding + SAM2 segmentation nodes (30..34)."""
-    clean_prompt = (mask_prompt or "").strip()
-    if not clean_prompt:
-        raise ValueError("Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress').")
-
-    prompt_graph[QWEN_INPAINT_NODE_FLORENCE_LOADER] = {
-        "class_type": "DownloadAndLoadFlorence2Model",
-        "inputs": {
-            "model": QWEN_INPAINT_FLORENCE_MODEL,
-            "precision": "bf16",
-            "convert_to_safetensors": False,
-        },
-        "_meta": {"title": "Load Florence-2 Model"},
-    }
-    prompt_graph[QWEN_INPAINT_NODE_FLORENCE_RUN] = {
-        "class_type": "Florence2Run",
-        "inputs": {
-            "image": [QWEN_NODE_LOAD_IMAGE, 0],
-            "florence2_model": [QWEN_INPAINT_NODE_FLORENCE_LOADER, 0],
-            "text_input": clean_prompt,
-            "task": "caption_to_phrase_grounding",
-            "fill_mask": True,
-            "keep_model_loaded": False,
-            "max_new_tokens": 1024,
-            "num_beams": 3,
-            "do_sample": False,
-            "output_mask_select": "",
-            "seed": 1,
-        },
-        "_meta": {"title": "Florence-2 Phrase Grounding"},
-    }
-    prompt_graph[QWEN_INPAINT_NODE_FLORENCE_COORDS] = {
-        "class_type": "Florence2toCoordinates",
-        "inputs": {
-            "data": [QWEN_INPAINT_NODE_FLORENCE_RUN, 3],
-            "index": (mask_index or "").strip(),
-            "batch": False,
-        },
-        "_meta": {"title": "Florence-2 to SAM2 BBoxes"},
-    }
-    prompt_graph[QWEN_INPAINT_NODE_SAM2_LOADER] = {
-        "class_type": "DownloadAndLoadSAM2Model",
-        "inputs": {
-            "model": QWEN_INPAINT_SAM2_MODEL,
-            "segmentor": "single_image",
-            "device": "cuda",
-            "precision": "bf16",
-        },
-        "_meta": {"title": "Load SAM2.1 Model"},
-    }
-    prompt_graph[QWEN_INPAINT_NODE_SAM2_SEG] = {
-        "class_type": "Sam2Segmentation",
-        "inputs": {
-            "sam2_model": [QWEN_INPAINT_NODE_SAM2_LOADER, 0],
-            "image": [QWEN_NODE_LOAD_IMAGE, 0],
-            "keep_model_loaded": False,
-            "bboxes": [QWEN_INPAINT_NODE_FLORENCE_COORDS, 1],
-            "individual_objects": True,
-        },
-        "_meta": {"title": "SAM2 Segmentation"},
-    }
-
-
-def _configure_mask_grow_blur_preview(
-    prompt_graph: dict[str, Any],
-    mask_source_ref: list[Any],
-    mask_blur: int,
-    mask_grow: int,
-) -> list[Any]:
-    """Configure GrowMask + optional ImageBlur + PreviewImage (35) and return final MASK ref."""
-    prompt_graph[QWEN_INPAINT_NODE_GROW_MASK] = {
-        "class_type": "GrowMask",
-        "inputs": {
-            "mask": mask_source_ref,
-            "expand": max(0, int(mask_grow)),
-            "tapered_corners": True,
-        },
-        "_meta": {"title": "Grow Mask"},
-    }
-    prompt_graph[QWEN_INPAINT_NODE_MASK_TO_IMAGE] = {
-        "class_type": "MaskToImage",
-        "inputs": {"mask": [QWEN_INPAINT_NODE_GROW_MASK, 0]},
-        "_meta": {"title": "Mask To Image (For Feather Blur / Preview)"},
-    }
-
-    used_blur = int(mask_blur)
-    if used_blur <= 0:
-        prompt_graph.pop(QWEN_INPAINT_NODE_MASK_BLUR, None)
-        prompt_graph.pop(QWEN_INPAINT_NODE_BLUR_TO_MASK, None)
-        final_mask_ref: list[Any] = [QWEN_INPAINT_NODE_GROW_MASK, 0]
-        preview_src_ref: list[Any] = [QWEN_INPAINT_NODE_MASK_TO_IMAGE, 0]
-    else:
-        blur_px = max(1, min(31, used_blur))
-        sigma = round(max(0.1, min(10.0, blur_px / 3.0)), 1)
-        prompt_graph[QWEN_INPAINT_NODE_MASK_BLUR] = {
-            "class_type": "ImageBlur",
-            "inputs": {
-                "image": [QWEN_INPAINT_NODE_MASK_TO_IMAGE, 0],
-                "blur_radius": blur_px,
-                "sigma": sigma,
-            },
-            "_meta": {"title": "Mask Feather Blur"},
-        }
-        prompt_graph[QWEN_INPAINT_NODE_BLUR_TO_MASK] = {
-            "class_type": "ImageToMask",
-            "inputs": {
-                "image": [QWEN_INPAINT_NODE_MASK_BLUR, 0],
-                "channel": "red",
-            },
-            "_meta": {"title": "Blurred Image To Mask"},
-        }
-        final_mask_ref = [QWEN_INPAINT_NODE_BLUR_TO_MASK, 0]
-        preview_src_ref = [QWEN_INPAINT_NODE_MASK_BLUR, 0]
-
-    prompt_graph[QWEN_INPAINT_NODE_MASK_PREVIEW] = {
-        "class_type": "PreviewImage",
-        "inputs": {"images": preview_src_ref},
-        "_meta": {"title": "Mask Preview"},
-    }
-    return final_mask_ref
-
-
-def build_qwen_auto_mask_preview_graph(
-    uploaded_image_name: str,
-    mask_prompt: str,
-    mask_index: str = "",
-    mask_blur: int = QWEN_INPAINT_DEFAULT_MASK_BLUR,
-    mask_grow: int = QWEN_INPAINT_DEFAULT_MASK_GROW,
-) -> dict[str, Any]:
-    """Build a standalone Florence-2 + SAM2 + Grow/Blur PreviewImage graph for fast mask testing."""
-    prompt_graph: dict[str, Any] = {
-        QWEN_NODE_LOAD_IMAGE: {
-            "class_type": "LoadImage",
-            "inputs": {"image": uploaded_image_name},
-            "_meta": {"title": "Load Primary Image"},
-        }
-    }
-    _attach_florence_sam2_mask_nodes(prompt_graph, mask_prompt, mask_index)
-    _configure_mask_grow_blur_preview(
-        prompt_graph,
-        [QWEN_INPAINT_NODE_SAM2_SEG, 0],
-        mask_blur=mask_blur,
-        mask_grow=mask_grow,
-    )
-    prompt_graph.pop(QWEN_INPAINT_NODE_BLUR_TO_MASK, None)
-    return prompt_graph
-
-
-def build_qwen_contour_inpaint_graph(
-    template: dict[str, Any],
-    uploaded_image_name: str,
-    uploaded_mask_name: str | None,
-    orig_width: int,
-    orig_height: int,
-    prompt_text: str,
-    negative_prompt: str,
-    seed: int,
-    loras: list[tuple[str, float]],
-    denoise: float = QWEN_INPAINT_DEFAULT_DENOISE,
-    mask_blur: int = QWEN_INPAINT_DEFAULT_MASK_BLUR,
-    mask_grow: int = QWEN_INPAINT_DEFAULT_MASK_GROW,
-    grain_strength: float = QWEN_INPAINT_DEFAULT_GRAIN,
-    unet_name: str = QWEN_UNET_BF16,
-    steps: int = QWEN_DEFAULT_STEPS,
-    cfg: float = QWEN_DEFAULT_CFG,
-    sampler_name: str = QWEN_DEFAULT_SAMPLER,
-    scheduler: str = QWEN_DEFAULT_SCHEDULER,
-    cfg_norm_strength: float = QWEN_DEFAULT_CFG_NORM,
-    resolution: int = QWEN_DEFAULT_RESOLUTION,
-    cache_dtype: str = "default",
-    mask_mode: str = QWEN_INPAINT_MASK_MODE_MANUAL,
-    mask_prompt: str = "",
-    mask_index: str = "",
-) -> dict[str, Any]:
-    """Build a Qwen-Image-2.1 Img2Img + Masked Stitch-Back graph preserving contours and folds."""
-    prompt_graph = copy.deepcopy(template)
-
-    prompt_graph[QWEN_NODE_UNET_LOADER]["inputs"]["unet_name"] = unet_name
-    prompt_graph[QWEN_NODE_UNET_LOADER]["inputs"]["weight_dtype"] = "default"
-    prompt_graph[QWEN_NODE_LOAD_IMAGE]["inputs"]["image"] = uploaded_image_name
-
-    if mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT:
-        prompt_graph.pop(QWEN_INPAINT_NODE_LOAD_MASK, None)
-        prompt_graph.pop(QWEN_INPAINT_NODE_IMAGE_TO_MASK, None)
-        _attach_florence_sam2_mask_nodes(prompt_graph, mask_prompt, mask_index)
-        mask_source_ref: list[Any] = [QWEN_INPAINT_NODE_SAM2_SEG, 0]
-    else:
-        if not uploaded_mask_name:
-            raise ValueError("Keine Maskendatei für manuelles Inpainting vorhanden.")
-        prompt_graph[QWEN_INPAINT_NODE_LOAD_MASK]["inputs"]["image"] = uploaded_mask_name
-        mask_source_ref = [QWEN_INPAINT_NODE_IMAGE_TO_MASK, 0]
-
-    work_w, work_h = compute_qwen_work_dimensions(orig_width, orig_height, resolution)
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_WORK]["inputs"]["upscale_method"] = "lanczos"
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_WORK]["inputs"]["width"] = work_w
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_WORK]["inputs"]["height"] = work_h
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_WORK]["inputs"]["crop"] = "disabled"
-
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_OUT]["inputs"]["upscale_method"] = "lanczos"
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_OUT]["inputs"]["width"] = int(orig_width)
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_OUT]["inputs"]["height"] = int(orig_height)
-    prompt_graph[QWEN_INPAINT_NODE_SCALE_OUT]["inputs"]["crop"] = "disabled"
-
-    used_cfg = max(1.0, float(cfg))
-    neg_clean = negative_prompt if negative_prompt is not None else ""
-    if used_cfg > 1.0 and neg_clean == "":
-        neg_clean = " "
-
-    text_encode_inputs = prompt_graph[QWEN_NODE_TEXT_ENCODE]["inputs"]
-    text_encode_inputs["prompt"] = prompt_text
-    text_encode_inputs["negative_prompt"] = neg_clean
-    text_encode_inputs["resolution"] = 0
-    text_encode_inputs["images.image_1"] = [QWEN_INPAINT_NODE_SCALE_WORK, 0]
-
-    prompt_graph[QWEN_NODE_CACHE]["inputs"]["device"] = "auto"
-    prompt_graph[QWEN_NODE_CACHE]["inputs"]["dtype"] = (
-        cache_dtype if cache_dtype in ("default", "int8", "int4") else "default"
-    )
-
-    used_cfg_norm = max(0.0, float(cfg_norm_strength))
-    if used_cfg > 1.0 and used_cfg_norm > 0.0:
-        prompt_graph[QWEN_NODE_CFG_NORM] = {
-            "class_type": "CFGNorm",
-            "inputs": {
-                "model": [QWEN_NODE_CACHE, 0],
-                "strength": used_cfg_norm,
-                "pre_cfg": False,
-            },
-            "_meta": {"title": "CFG Norm (True CFG Anti-Plastic)"},
-        }
-        prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["model"] = [QWEN_NODE_CFG_NORM, 0]
-    else:
-        prompt_graph.pop(QWEN_NODE_CFG_NORM, None)
-        prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]["model"] = [QWEN_NODE_CACHE, 0]
-
-    ks_inputs = prompt_graph[QWEN_NODE_KSAMPLER]["inputs"]
-    ks_inputs["seed"] = int(seed)
-    ks_inputs["steps"] = max(1, int(steps))
-    ks_inputs["cfg"] = used_cfg
-    ks_inputs["sampler_name"] = sampler_name or QWEN_DEFAULT_SAMPLER
-    ks_inputs["scheduler"] = scheduler or QWEN_DEFAULT_SCHEDULER
-    used_denoise = max(0.05, min(1.0, float(denoise)))
-    if used_denoise >= 0.99:
-        prompt_graph.pop(QWEN_INPAINT_NODE_VAE_ENCODE, None)
-        ks_inputs["latent_image"] = [QWEN_NODE_TEXT_ENCODE, 2]
-        ks_inputs["denoise"] = 1.0
-    else:
-        ks_inputs["latent_image"] = [QWEN_INPAINT_NODE_VAE_ENCODE, 0]
-        ks_inputs["denoise"] = used_denoise
-
-    active_loras = normalize_loras(loras)
-    prompt_graph.pop(QWEN_NODE_LORA_LOADER, None)
-
-    model_ref: list[Any] = [QWEN_NODE_UNET_LOADER, 0]
-    clip_ref: list[Any] = [QWEN_NODE_CLIP_LOADER, 0]
-
-    for idx, (lora_name, strength) in enumerate(active_loras):
-        node_id = QWEN_NODE_LORA_LOADER if idx == 0 else f"5{idx}"
-        prompt_graph[node_id] = {
-            "class_type": "LoraLoader",
-            "inputs": {
-                "model": model_ref,
-                "clip": clip_ref,
-                "lora_name": lora_name,
-                "strength_model": float(strength),
-                "strength_clip": 0.0,
-            },
-            "_meta": {"title": f"Qwen LoRA {idx + 1}: {lora_name}"},
-        }
-        model_ref = [node_id, 0]
-        clip_ref = [node_id, 1]
-
-    prompt_graph[QWEN_NODE_CACHE]["inputs"]["model"] = model_ref
-    text_encode_inputs["clip"] = clip_ref
-
-    final_mask_ref = _configure_mask_grow_blur_preview(
-        prompt_graph,
-        mask_source_ref,
-        mask_blur=mask_blur,
-        mask_grow=mask_grow,
-    )
-    prompt_graph[QWEN_INPAINT_NODE_COMPOSITE]["inputs"]["mask"] = final_mask_ref
-
-    used_grain = round(max(0.0, min(0.15, float(grain_strength or 0.0))), 4)
-    if used_grain <= 0.0:
-        prompt_graph.pop(QWEN_INPAINT_NODE_GRAIN, None)
-        prompt_graph[QWEN_INPAINT_NODE_COMPOSITE]["inputs"]["source"] = [
-            QWEN_INPAINT_NODE_SCALE_OUT,
-            0,
-        ]
-    else:
-        prompt_graph[QWEN_INPAINT_NODE_GRAIN]["inputs"]["image"] = [
-            QWEN_INPAINT_NODE_SCALE_OUT,
-            0,
-        ]
-        prompt_graph[QWEN_INPAINT_NODE_GRAIN]["inputs"]["seed"] = max(0, int(seed))
-        prompt_graph[QWEN_INPAINT_NODE_GRAIN]["inputs"]["strength"] = used_grain
-        prompt_graph[QWEN_INPAINT_NODE_COMPOSITE]["inputs"]["source"] = [
-            QWEN_INPAINT_NODE_GRAIN,
-            0,
-        ]
-
-    return prompt_graph
 
 
 def _configure_power_lora_node(
@@ -2730,7 +2354,7 @@ def fetch_output_video(
     return str(out_path)
 
 
-_QWEN_BASE_NODE_LABELS: dict[str, str] = {
+_QWEN_NODE_LABELS: dict[str, str] = {
     QWEN_NODE_LOAD_IMAGE: "Eingabebild laden",
     QWEN_NODE_LOAD_REF_IMAGE: "Referenzbild laden",
     QWEN_NODE_UNET_LOADER: "Qwen Diffusion-Modell laden",
@@ -2746,27 +2370,20 @@ _QWEN_BASE_NODE_LABELS: dict[str, str] = {
     QWEN_NODE_KSAMPLER: "Sampling (Qwen-Image-2.1)",
     QWEN_NODE_VAE_DECODE: "VAE-Decode",
     QWEN_NODE_SAVE_IMAGE: "Bild speichern",
-}
-
-_QWEN_INPAINT_NODE_LABELS: dict[str, str] = {
-    **_QWEN_BASE_NODE_LABELS,
-    QWEN_INPAINT_NODE_SCALE_WORK: "Arbeitsauflösung skalieren",
-    QWEN_INPAINT_NODE_VAE_ENCODE: "Original-Latent enkodieren",
-    QWEN_INPAINT_NODE_SCALE_OUT: "Zurückskalieren",
-    QWEN_INPAINT_NODE_LOAD_MASK: "Maske laden",
-    QWEN_INPAINT_NODE_IMAGE_TO_MASK: "Maske konvertieren",
-    QWEN_INPAINT_NODE_GROW_MASK: "Maske erweitern (Grow)",
-    QWEN_INPAINT_NODE_MASK_TO_IMAGE: "Maske vorbereiten",
-    QWEN_INPAINT_NODE_MASK_BLUR: "Maske weichzeichnen (Blur)",
-    QWEN_INPAINT_NODE_BLUR_TO_MASK: "Weiche Maske anwenden",
-    QWEN_INPAINT_NODE_GRAIN: "Haut-Korn (Grain) anwenden",
-    QWEN_INPAINT_NODE_COMPOSITE: "Stitch-Back aufs Original",
-    QWEN_INPAINT_NODE_FLORENCE_LOADER: "Auto-Maske: Florence-2 laden",
-    QWEN_INPAINT_NODE_FLORENCE_RUN: "Auto-Maske: Florence-2 Erkennung",
-    QWEN_INPAINT_NODE_FLORENCE_COORDS: "Auto-Maske: Koordinaten",
-    QWEN_INPAINT_NODE_SAM2_LOADER: "Auto-Maske: SAM2 laden",
-    QWEN_INPAINT_NODE_SAM2_SEG: "Auto-Maske: SAM2 Segmentierung",
-    QWEN_INPAINT_NODE_MASK_PREVIEW: "Masken-Vorschau erstellen",
+    QWEN_NODE_LOAD_MASK: "Maske laden",
+    QWEN_NODE_IMAGE_TO_MASK: "Maske konvertieren",
+    QWEN_NODE_GROW_MASK: "Maske erweitern (Grow)",
+    QWEN_NODE_MASK_TO_IMAGE: "Maske vorbereiten",
+    QWEN_NODE_MASK_BLUR: "Maske weichzeichnen (Blur)",
+    QWEN_NODE_BLUR_TO_MASK: "Weiche Maske anwenden",
+    QWEN_NODE_SCALE_OUT: "Zurückskalieren",
+    QWEN_NODE_COMPOSITE: "Stitch-Back aufs Original",
+    QWEN_NODE_FLORENCE_LOADER: "Auto-Maske: Florence-2 laden",
+    QWEN_NODE_FLORENCE_RUN: "Auto-Maske: Florence-2 Erkennung",
+    QWEN_NODE_FLORENCE_COORDS: "Auto-Maske: Koordinaten",
+    QWEN_NODE_SAM2_LOADER: "Auto-Maske: SAM2 laden",
+    QWEN_NODE_SAM2_SEG: "Auto-Maske: SAM2 Segmentierung",
+    QWEN_NODE_MASK_PREVIEW: "Masken-Vorschau erstellen",
 }
 
 
@@ -2850,8 +2467,15 @@ def _write_bulk_zip(
 def run_qwen_edit(
     unet_name: str,
     realism_boost: bool,
+    inpaint_mode: str,
     primary_image: Image.Image | None,
     bulk_files: Any,
+    editor_value: Any,
+    mask_override: Image.Image | None,
+    mask_prompt: str,
+    mask_index: str,
+    mask_blur: int | float,
+    mask_grow: int | float,
     ref_image: Image.Image | None,
     prompt_text: str,
     negative_prompt: str,
@@ -2876,12 +2500,13 @@ def run_qwen_edit(
         Image.Image | None,
         list[tuple[Image.Image, str]],
         Image.Image | None,
+        Image.Image | None,
         Any,
         str,
         str,
     ]
 ]:
-    """Run 1..N sequential VRAM-safe ComfyUI Qwen-Image-2.1 jobs (single or bulk) and stream results."""
+    """Run 1..N sequential VRAM-safe Qwen-Image-2.1 jobs (Standard Edit/T2I, Prompt-Inpaint, or Manual-Inpaint)."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
     cancel_event.clear()
@@ -2889,8 +2514,13 @@ def run_qwen_edit(
     gallery_items: list[tuple[Image.Image, str]] = []
     zip_entries: list[tuple[str, Image.Image]] = []
     latest_image: Image.Image | None = None
+    latest_mask_preview: Image.Image | None = None
     progress_title = "Qwen-Image-2.1 (Bild-Edit / T2I)"
     run_tag = uuid.uuid4().hex[:10]
+    used_mode = inpaint_mode or QWEN_MODE_STANDARD
+    is_prompt_inpaint = used_mode == QWEN_MODE_INPAINT_PROMPT
+    is_manual_inpaint = used_mode == QWEN_MODE_INPAINT_MANUAL
+    is_inpaint = is_prompt_inpaint or is_manual_inpaint
 
     try:
         prompt_clean = (prompt_text or "").strip()
@@ -2908,6 +2538,10 @@ def run_qwen_edit(
         used_cfg_norm = max(0.0, float(cfg_norm_strength))
         req_denoise = max(0.05, min(1.0, float(denoise)))
         used_resolution = max(0, int(resolution or 0))
+        used_blur = max(0, min(32, int(mask_blur)))
+        used_grow = max(0, min(24, int(mask_grow)))
+        mask_prompt_clean = (mask_prompt or "").strip()
+        mask_index_clean = (mask_index or "").strip()
 
         neg_final = negative_prompt or ""
         if realism_boost and used_cfg > 1.0 and not neg_final.strip():
@@ -2928,18 +2562,42 @@ def run_qwen_edit(
             else "CFGNorm=aus"
         )
 
-        resolved_bulk = _resolve_qwen_bulk_files(bulk_files)
-        is_bulk = len(resolved_bulk) > 0
-        input_items: list[tuple[str, Image.Image | Path | None]] = (
-            [(name, path) for name, path in resolved_bulk]
-            if is_bulk
-            else [("input.png", primary_image)]
-        )
+        mask_rgb: Image.Image | None = None
+        mask_desc = ""
+        if is_manual_inpaint:
+            orig_rgb, mask_rgb = extract_editor_image_and_mask(editor_value, mask_override)
+            is_bulk = False
+            input_items: list[tuple[str, Image.Image | Path | None]] = [("input.png", orig_rgb)]
+            mask_desc = f"Manuell | Grow {used_grow}px | Blur {used_blur}px"
+        else:
+            resolved_bulk = _resolve_qwen_bulk_files(bulk_files)
+            is_bulk = len(resolved_bulk) > 0
+            if is_prompt_inpaint:
+                if not mask_prompt_clean:
+                    raise ValueError(
+                        "Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress')."
+                    )
+                if not is_bulk and primary_image is None:
+                    raise ValueError(
+                        "Inpainting per Prompt benötigt ein Eingabebild (Einzelbild oder Bulk)."
+                    )
+                mask_desc = (
+                    f"Auto '{mask_prompt_clean}'"
+                    + (f" [idx={mask_index_clean}]" if mask_index_clean else "")
+                    + f" | Grow {used_grow}px | Blur {used_blur}px"
+                )
+            input_items = (
+                [(name, path) for name, path in resolved_bulk]
+                if is_bulk
+                else [("input.png", primary_image)]
+            )
+
         total_images = len(input_items)
         total_runs = total_images * variants_per_image
 
         progress(0.02, desc="Bereite Backend & Bilder vor...")
         yield (
+            gr.update(),
             gr.update(),
             gr.update(),
             gr.update(),
@@ -2949,7 +2607,11 @@ def run_qwen_edit(
                 detail=(
                     f"Bereite Bulk-Verarbeitung ({total_images} Bilder × {variants_per_image} Varianten) vor..."
                     if is_bulk
-                    else "Bereite ComfyUI-Backend & Eingabebilder vor..."
+                    else (
+                        f"Bereite Inpainting ({mask_desc}) vor..."
+                        if is_inpaint
+                        else "Bereite ComfyUI-Backend & Eingabebilder vor..."
+                    )
                 ),
                 percent=2.0,
                 elapsed_s=time.monotonic() - started,
@@ -2958,7 +2620,11 @@ def run_qwen_edit(
             (
                 f"Initialisiere Qwen-Image-2.1 Bulk ({total_images} Bilder, gesamt {total_runs} Läufe)..."
                 if is_bulk
-                else "Initialisiere Qwen-Image-2.1..."
+                else (
+                    f"Initialisiere Qwen-Image-2.1 Inpainting ({mask_desc})..."
+                    if is_inpaint
+                    else "Initialisiere Qwen-Image-2.1..."
+                )
             ),
         )
 
@@ -2974,6 +2640,16 @@ def run_qwen_edit(
             uploaded_ref_name = upload_pil_image_to_comfyui(
                 ref_rgb, f"qwen_ref_{run_tag}.png"
             )
+
+        uploaded_mask_name: str | None = None
+        if mask_rgb is not None:
+            uploaded_mask_name = upload_pil_image_to_comfyui(
+                mask_rgb, f"qwen_mask_{run_tag}.png"
+            )
+
+        object_info = fetch_object_info()
+        if is_prompt_inpaint:
+            _ensure_florence_sam2_available(object_info)
 
         used_seeds: list[int] = []
         completed_durations: list[float] = []
@@ -3007,17 +2683,30 @@ def run_qwen_edit(
             else:
                 denoise_label = "1.00 (T2I)"
 
-            object_info = fetch_object_info()
+            if is_prompt_inpaint:
+                mode_tag = "Bulk-Prompt-Inpaint" if is_bulk else "Prompt-Inpaint"
+            elif is_manual_inpaint:
+                mode_tag = "Manuelles Inpaint"
+            elif is_bulk:
+                mode_tag = "Bulk-Edit"
+            elif uploaded_image_name and uploaded_ref_name:
+                mode_tag = "Multi-Ref-Edit"
+            elif uploaded_image_name:
+                mode_tag = "Bild-Edit"
+            else:
+                mode_tag = "Text-to-Image"
 
-            mode_tag = (
-                "Bulk-Edit"
-                if is_bulk
-                else (
-                    "Multi-Ref-Edit"
-                    if (uploaded_image_name and uploaded_ref_name)
-                    else ("Bild-Edit" if uploaded_image_name else "Text-to-Image")
+            post_nodes: tuple[str, ...] = (
+                (
+                    QWEN_NODE_VAE_DECODE,
+                    QWEN_NODE_SCALE_OUT,
+                    QWEN_NODE_COMPOSITE,
+                    QWEN_NODE_SAVE_IMAGE,
                 )
+                if is_inpaint
+                else (QWEN_NODE_VAE_DECODE, QWEN_NODE_SAVE_IMAGE)
             )
+            decode_buf = 2.5 if is_inpaint else 2.0
 
             for var_idx in range(variants_per_image):
                 run_idx += 1
@@ -3031,8 +2720,9 @@ def run_qwen_edit(
                         zip_upd = gr.update(value=zip_file, visible=True)
                     el = time.monotonic() - started
                     s_str = ", ".join(str(s) for s in used_seeds) or "-"
+                    mask_part = f" | Maske: {mask_desc}" if is_inpaint else ""
                     s_msg = (
-                        f"{status_prefix} | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
+                        f"{status_prefix} | Qwen-Image-2.1 ({mode_tag}, {used_unet}{mask_part}) | "
                         f"Denoise: {denoise_label} | Seeds: {s_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                         f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | Dauer: {el:.1f}s"
                     )
@@ -3047,6 +2737,7 @@ def run_qwen_edit(
                         latest_image,
                         gallery_items,
                         latest_image,
+                        latest_mask_preview if is_inpaint else gr.update(),
                         zip_upd,
                         html_bar,
                         s_msg,
@@ -3072,8 +2763,9 @@ def run_qwen_edit(
                     if is_bulk
                     else f"Bild {run_idx + 1}/{total_runs}"
                 )
+                mask_info = f" | Maske: {mask_desc}" if is_inpaint else ""
                 running_status = (
-                    f"Läuft (Qwen-Image-2.1 | {mode_tag} | {used_unet}): {step_scope} | "
+                    f"Läuft (Qwen-Image-2.1 | {mode_tag} | {used_unet}{mask_info}): {step_scope} | "
                     f"Denoise: {denoise_label} | Seed: {run_seed} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                     f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label}"
                 )
@@ -3098,6 +2790,12 @@ def run_qwen_edit(
                     orig_height=orig_h,
                     ref_width=ref_w,
                     ref_height=ref_h,
+                    inpaint_mode=used_mode,
+                    uploaded_mask_name=uploaded_mask_name,
+                    mask_prompt=mask_prompt_clean,
+                    mask_index=mask_index_clean,
+                    mask_blur=used_blur,
+                    mask_grow=used_grow,
                 )
 
                 validation_errors = validate_workflow_against_object_info(
@@ -3114,11 +2812,11 @@ def run_qwen_edit(
                 for ev_type, payload in iter_comfyui_job(
                     prompt_graph=prompt_graph,
                     client_id=client_id,
-                    node_labels=_QWEN_BASE_NODE_LABELS,
+                    node_labels=_QWEN_NODE_LABELS,
                     step_node_offsets={QWEN_NODE_KSAMPLER: (0, used_steps)},
                     total_steps_hint=used_steps,
-                    post_sampling_nodes=(QWEN_NODE_VAE_DECODE, QWEN_NODE_SAVE_IMAGE),
-                    decode_buffer_s=2.0,
+                    post_sampling_nodes=post_nodes,
+                    decode_buffer_s=decode_buf,
                     cancel_event=cancel_event,
                 ):
                     if ev_type == "submitted":
@@ -3134,6 +2832,7 @@ def run_qwen_edit(
                             progress,
                         )
                         yield (
+                            gr.update(),
                             gr.update(),
                             gr.update(),
                             gr.update(),
@@ -3158,6 +2857,13 @@ def run_qwen_edit(
                 if history_entry is None:
                     raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
 
+                if is_inpaint:
+                    mask_preview_img = fetch_output_image(
+                        history_entry, QWEN_NODE_MASK_PREVIEW
+                    )
+                    if mask_preview_img is not None:
+                        latest_mask_preview = mask_preview_img
+
                 result_img = fetch_output_image(history_entry, QWEN_NODE_SAVE_IMAGE)
                 if result_img is None:
                     raise RuntimeError(
@@ -3166,10 +2872,11 @@ def run_qwen_edit(
 
                 completed_durations.append(time.monotonic() - job_started)
                 latest_image = result_img
+                caption_prefix = "Qwen Inpaint" if is_inpaint else "Qwen"
                 caption = (
                     f"{Path(img_label).stem} #{var_idx + 1} | Seed {run_seed}"
                     if is_bulk
-                    else f"Qwen #{run_idx + 1} | Seed {run_seed}"
+                    else f"{caption_prefix} #{run_idx + 1} | Seed {run_seed}"
                 )
                 gallery_items.append((result_img, caption))
                 zip_entries.append(
@@ -3208,6 +2915,7 @@ def run_qwen_edit(
                 status_msg = (
                     f"{done_prefix} | Qwen-Image-2.1 ({mode_tag}, {used_unet}) | "
                     + (f"Bulk: {img_label} | " if is_bulk else "")
+                    + (f"Maske: {mask_desc} | " if is_inpaint else "")
                     + f"Denoise: {denoise_label} | Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
                     + f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | Auflösung: {used_resolution} | "
                     + f"Realismus-Boost: {'an' if realism_boost else 'aus'} | LoRAs: {lora_label} | "
@@ -3227,6 +2935,7 @@ def run_qwen_edit(
                     latest_image,
                     gallery_items,
                     latest_image,
+                    latest_mask_preview if is_inpaint else gr.update(),
                     zip_update,
                     p_html,
                     status_msg,
@@ -3250,24 +2959,30 @@ def run_qwen_edit(
             latest_image,
             gallery_items,
             latest_image,
+            latest_mask_preview if is_inpaint else gr.update(),
             zip_update,
             err_html,
             f"FEHLER (Qwen-Image-2.1):\n{exc}",
         )
 
 
-def _resolve_inpaint_source_rgb(
-    auto_image: Image.Image | None, editor_value: Any
+def _resolve_prompt_preview_source_rgb(
+    primary_image: Image.Image | None,
+    bulk_files: Any,
 ) -> Image.Image:
-    """Return RGB input image from auto-mode gr.Image or fall back to manual ImageEditor."""
-    if auto_image is not None:
-        return auto_image.convert("RGB")
-    return extract_editor_background(editor_value)
+    """Return RGB input image from primary_image or the first uploaded bulk image."""
+    if primary_image is not None:
+        return primary_image.convert("RGB")
+    resolved_bulk = _resolve_qwen_bulk_files(bulk_files)
+    if resolved_bulk:
+        with Image.open(resolved_bulk[0][1]) as raw_img:
+            return raw_img.convert("RGB")
+    raise ValueError("Bitte zuerst ein Eingabebild hochladen (Einzelbild oder Bulk).")
 
 
 def run_qwen_auto_mask_preview(
-    auto_image: Image.Image | None,
-    editor_value: Any,
+    primary_image: Image.Image | None,
+    bulk_files: Any,
     mask_prompt: str,
     mask_index: str,
     mask_blur: int | float,
@@ -3281,7 +2996,7 @@ def run_qwen_auto_mask_preview(
     cancel_event.clear()
     progress_title = "Auto-Maske (Florence-2 + SAM2)"
     try:
-        orig_rgb = _resolve_inpaint_source_rgb(auto_image, editor_value)
+        orig_rgb = _resolve_prompt_preview_source_rgb(primary_image, bulk_files)
         mask_prompt_clean = (mask_prompt or "").strip()
         if not mask_prompt_clean:
             raise ValueError("Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress').")
@@ -3331,10 +3046,10 @@ def run_qwen_auto_mask_preview(
         for ev_type, payload in iter_comfyui_job(
             prompt_graph=prompt_graph,
             client_id=client_id,
-            node_labels=_QWEN_INPAINT_NODE_LABELS,
+            node_labels=_QWEN_NODE_LABELS,
             step_node_offsets={},
             total_steps_hint=0,
-            post_sampling_nodes=(QWEN_INPAINT_NODE_MASK_PREVIEW,),
+            post_sampling_nodes=(QWEN_NODE_MASK_PREVIEW,),
             decode_buffer_s=1.0,
             timeout_s=180,
             cancel_event=cancel_event,
@@ -3379,10 +3094,10 @@ def run_qwen_auto_mask_preview(
         if history_entry is None:
             raise RuntimeError("ComfyUI lieferte keine Masken-Vorschau zurück.")
 
-        mask_img = fetch_output_image(history_entry, QWEN_INPAINT_NODE_MASK_PREVIEW)
+        mask_img = fetch_output_image(history_entry, QWEN_NODE_MASK_PREVIEW)
         if mask_img is None:
             raise RuntimeError(
-                f"Keine Masken-Vorschau von Node '{QWEN_INPAINT_NODE_MASK_PREVIEW}' erhalten."
+                f"Keine Masken-Vorschau von Node '{QWEN_NODE_MASK_PREVIEW}' erhalten."
             )
 
         elapsed = time.monotonic() - started
@@ -3413,372 +3128,6 @@ def run_qwen_auto_mask_preview(
                 state="error",
             ),
             f"FEHLER (Auto-Maske):\n{exc}",
-        )
-
-
-def run_qwen_contour_inpaint(
-    unet_name: str,
-    realism_boost: bool,
-    mask_mode: str,
-    mask_prompt: str,
-    mask_index: str,
-    auto_image: Image.Image | None,
-    editor_value: Any,
-    mask_override: Image.Image | None,
-    prompt_text: str,
-    negative_prompt: str,
-    lora_1: str,
-    strength_1: float,
-    lora_2: str,
-    strength_2: float,
-    denoise: float,
-    mask_blur: int | float,
-    mask_grow: int | float,
-    grain_strength: float,
-    steps: int | float,
-    cfg: float,
-    sampler_name: str,
-    scheduler: str,
-    cfg_norm_strength: float,
-    seed_input: int | float,
-    num_generations: int | float,
-    resolution: int | float,
-    cache_dtype: str,
-    session_id: str | None,
-    progress: gr.Progress = gr.Progress(),
-) -> Iterator[
-    tuple[
-        Image.Image | None,
-        list[tuple[Image.Image, str]],
-        Image.Image | None,
-        Image.Image | None,
-        str,
-        str,
-    ]
-]:
-    """Run 1..N contour- and fold-preserving Qwen-Image-2.1 Img2Img + Masked Stitch-Back jobs."""
-    started = time.monotonic()
-    cancel_event = _get_cancel_event(session_id)
-    cancel_event.clear()
-
-    gallery_items: list[tuple[Image.Image, str]] = []
-    latest_image: Image.Image | None = None
-    latest_mask_preview: Image.Image | None = None
-    progress_title = "Qwen-Image-2.1 (Kontur- & Falten-Inpaint)"
-
-    try:
-        prompt_clean = (prompt_text or "").strip()
-        if not prompt_clean:
-            raise ValueError("Bitte einen Inpainting-Prompt eingeben.")
-
-        use_auto_mask = mask_mode == QWEN_INPAINT_MASK_MODE_PROMPT
-        mask_prompt_clean = (mask_prompt or "").strip()
-        mask_index_clean = (mask_index or "").strip()
-
-        if use_auto_mask:
-            if not mask_prompt_clean:
-                raise ValueError(
-                    "Bitte einen Masken-Prompt eingeben (z. B. 'clothing' oder 'dress')."
-                )
-            orig_rgb = _resolve_inpaint_source_rgb(auto_image, editor_value)
-            mask_rgb: Image.Image | None = None
-            mask_desc = f"Auto-Maske '{mask_prompt_clean}'" + (
-                f" [idx={mask_index_clean}]" if mask_index_clean else ""
-            )
-        else:
-            orig_rgb, mask_rgb = extract_editor_image_and_mask(editor_value, mask_override)
-            mask_desc = "Manuell (Pinsel/Upload)"
-
-        orig_w, orig_h = orig_rgb.size
-
-        final_prompt = compose_qwen_prompt(prompt_clean, bool(realism_boost))
-        used_unet = unet_name or QWEN_UNET_BF16
-        total_runs = max(1, min(MAX_GENERATIONS, int(num_generations or 1)))
-        raw_seed = int(seed_input) if seed_input is not None else -1
-        used_steps = max(1, int(steps))
-        used_cfg = max(1.0, float(cfg))
-        used_sampler = sampler_name or QWEN_DEFAULT_SAMPLER
-        used_scheduler = scheduler or QWEN_DEFAULT_SCHEDULER
-        used_cfg_norm = max(0.0, float(cfg_norm_strength))
-        req_denoise = max(0.05, min(1.0, float(denoise)))
-        used_resolution = max(0, int(resolution or 0))
-        used_denoise = max(0.05, min(1.0, float(denoise)))
-        used_blur = max(0, min(32, int(mask_blur)))
-        used_grow = max(0, min(24, int(mask_grow)))
-        used_grain = round(max(0.0, min(0.15, float(grain_strength or 0.0))), 4)
-        grain_label = f"{used_grain:.2f}" if used_grain > 0.0 else "aus"
-        work_w, work_h = compute_qwen_work_dimensions(orig_w, orig_h, used_resolution)
-
-        neg_final = negative_prompt or ""
-        if realism_boost and used_cfg > 1.0 and not neg_final.strip():
-            neg_final = QWEN_REALISM_NEG_DEFAULT
-
-        lora_list: list[tuple[str, float]] = [
-            (lora_1, float(strength_1)),
-            (lora_2, float(strength_2)),
-        ]
-        active_loras = normalize_loras(lora_list)
-        lora_label = (
-            ", ".join(f"{name} ({strength:.2f})" for name, strength in active_loras)
-            or "None"
-        )
-        cfg_norm_label = (
-            f"CFGNorm={used_cfg_norm:.2f}"
-            if (used_cfg > 1.0 and used_cfg_norm > 0.0)
-            else "CFGNorm=aus"
-        )
-
-        progress(0.02, desc="Bereite Backend & Maske vor...")
-        yield (
-            gr.update(),
-            gr.update(),
-            gr.update(),
-            gr.update(),
-            render_progress_html(
-                progress_title,
-                detail=f"Bereite Backend & {mask_desc} vor...",
-                percent=2.0,
-                elapsed_s=time.monotonic() - started,
-                state="running",
-            ),
-            f"Initialisiere Kontur-Inpaint ({mask_desc})...",
-        )
-
-        # Keep same backend family key as Qwen Edit so VRAM is preserved across both Qwen profiles
-        _ensure_backend_vram_ready(f"{MODEL_QWEN}:{used_unet}")
-        template = load_qwen_inpaint_workflow_template()
-
-        run_tag = uuid.uuid4().hex[:10]
-        uploaded_image_name = upload_pil_image_to_comfyui(
-            orig_rgb, f"qwen_inpaint_orig_{run_tag}.png"
-        )
-        uploaded_mask_name: str | None = None
-        if mask_rgb is not None:
-            uploaded_mask_name = upload_pil_image_to_comfyui(
-                mask_rgb, f"qwen_inpaint_mask_{run_tag}.png"
-            )
-
-        object_info = fetch_object_info()
-        if use_auto_mask:
-            _ensure_florence_sam2_available(object_info)
-
-        used_seeds: list[int] = []
-        completed_durations: list[float] = []
-        last_prompt_id = ""
-        client_id = str(uuid.uuid4())
-
-        for run_idx in range(total_runs):
-            def _emit_inpaint_cancelled(done_count: int, detail_txt: str, status_prefix: str) -> tuple[Any, ...]:
-                el = time.monotonic() - started
-                s_str = ", ".join(str(s) for s in used_seeds) or "-"
-                s_msg = (
-                    f"{status_prefix} | Qwen Kontur-Inpaint ({used_unet} | {mask_desc}) | "
-                    f"Denoise: {used_denoise:.2f} | Grow: {used_grow}px | Blur: {used_blur}px | Grain: {grain_label} | "
-                    f"Seeds: {s_str} | Dauer: {el:.1f}s"
-                )
-                html_bar = render_progress_html(
-                    progress_title,
-                    detail=detail_txt,
-                    percent=(done_count / max(1, total_runs)) * 100.0,
-                    elapsed_s=el,
-                    state="cancelled",
-                )
-                return (
-                    latest_image,
-                    gallery_items,
-                    latest_image,
-                    latest_mask_preview,
-                    html_bar,
-                    s_msg,
-                )
-
-            if cancel_event.is_set():
-                yield _emit_inpaint_cancelled(
-                    len(gallery_items),
-                    f"Sofort abgebrochen ({len(gallery_items)}/{total_runs} fertig)",
-                    f"SOFORT ABGEBROCHEN ({len(gallery_items)}/{total_runs} Bildern fertig)",
-                )
-                return
-
-            job_started = time.monotonic()
-            run_seed = (
-                random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed + run_idx
-            )
-            used_seeds.append(run_seed)
-
-            running_status = (
-                f"Läuft (Qwen-Image-2.1 Kontur-Inpaint | {used_unet} | {mask_desc}): Bild {run_idx + 1}/{total_runs} | "
-                f"Original {orig_w}×{orig_h} → Work {work_w}×{work_h} | Denoise: {used_denoise:.2f} | "
-                f"Mask Grow: {used_grow}px, Blur: {used_blur}px | Grain: {grain_label} | Seed: {run_seed} | "
-                f"Steps: {used_steps} ({used_sampler}/{used_scheduler}) | CFG: {used_cfg:.1f} ({cfg_norm_label}) | "
-                f"LoRAs: {lora_label}"
-            )
-
-            prompt_graph = build_qwen_contour_inpaint_graph(
-                template=template,
-                uploaded_image_name=uploaded_image_name,
-                uploaded_mask_name=uploaded_mask_name,
-                orig_width=orig_w,
-                orig_height=orig_h,
-                prompt_text=final_prompt,
-                negative_prompt=neg_final,
-                seed=run_seed,
-                loras=lora_list,
-                denoise=used_denoise,
-                mask_blur=used_blur,
-                mask_grow=used_grow,
-                grain_strength=used_grain,
-                unet_name=used_unet,
-                steps=used_steps,
-                cfg=used_cfg,
-                sampler_name=used_sampler,
-                scheduler=used_scheduler,
-                cfg_norm_strength=used_cfg_norm,
-                resolution=used_resolution,
-                cache_dtype=cache_dtype,
-                mask_mode=mask_mode,
-                mask_prompt=mask_prompt_clean,
-                mask_index=mask_index_clean,
-            )
-
-            validation_errors = validate_workflow_against_object_info(
-                prompt_graph, object_info
-            )
-            if validation_errors:
-                raise ValueError(
-                    "Qwen-Kontur-Inpaint-Workflow-Validierung gegen /object_info fehlgeschlagen:\n- "
-                    + "\n- ".join(validation_errors)
-                )
-
-            history_entry: dict[str, Any] | None = None
-            job_cancelled = False
-            for ev_type, payload in iter_comfyui_job(
-                prompt_graph=prompt_graph,
-                client_id=client_id,
-                node_labels=_QWEN_INPAINT_NODE_LABELS,
-                step_node_offsets={QWEN_NODE_KSAMPLER: (0, used_steps)},
-                total_steps_hint=used_steps,
-                post_sampling_nodes=(
-                    QWEN_NODE_VAE_DECODE,
-                    QWEN_INPAINT_NODE_SCALE_OUT,
-                    QWEN_INPAINT_NODE_GRAIN,
-                    QWEN_INPAINT_NODE_COMPOSITE,
-                    QWEN_NODE_SAVE_IMAGE,
-                ),
-                decode_buffer_s=2.5,
-                cancel_event=cancel_event,
-            ):
-                if ev_type == "submitted":
-                    last_prompt_id = str(payload)
-                elif ev_type == "progress":
-                    p_html = _build_batch_progress_html(
-                        progress_title,
-                        run_idx,
-                        total_runs,
-                        payload,
-                        started,
-                        completed_durations,
-                        progress,
-                    )
-                    yield (
-                        gr.update(),
-                        gr.update(),
-                        gr.update(),
-                        gr.update(),
-                        p_html,
-                        running_status,
-                    )
-                elif ev_type == "cancelled":
-                    job_cancelled = True
-                    break
-                elif ev_type == "done":
-                    history_entry = payload
-
-            if job_cancelled:
-                yield _emit_inpaint_cancelled(
-                    len(gallery_items),
-                    f"Sofort unterbrochen ({len(gallery_items)}/{total_runs} fertig)",
-                    f"SOFORT ABGEBROCHEN ({len(gallery_items)}/{total_runs} Bildern fertig, laufender Lauf unterbrochen)",
-                )
-                return
-
-            if history_entry is None:
-                raise RuntimeError("ComfyUI lieferte kein Ergebnis zurück.")
-
-            mask_preview_img = fetch_output_image(
-                history_entry, QWEN_INPAINT_NODE_MASK_PREVIEW
-            )
-            if mask_preview_img is not None:
-                latest_mask_preview = mask_preview_img
-            result_img = fetch_output_image(history_entry, QWEN_NODE_SAVE_IMAGE)
-            if result_img is None:
-                raise RuntimeError(
-                    f"Kein Ergebnisbild von Output-Node '{QWEN_NODE_SAVE_IMAGE}' erhalten."
-                )
-
-            completed_durations.append(time.monotonic() - job_started)
-            latest_image = result_img
-            gallery_items.append(
-                (result_img, f"Kontur-Inpaint #{run_idx + 1} | Seed {run_seed}")
-            )
-            elapsed = time.monotonic() - started
-            seeds_str = ", ".join(str(s) for s in used_seeds)
-
-            if cancel_event.is_set() and run_idx + 1 < total_runs:
-                yield _emit_inpaint_cancelled(
-                    run_idx + 1,
-                    f"Abgebrochen nach {run_idx + 1}/{total_runs} Bildern",
-                    f"ABGEBROCHEN nach {run_idx + 1}/{total_runs} Bildern",
-                )
-                return
-
-            done_prefix = (
-                f"OK ({run_idx + 1}/{total_runs})"
-                if run_idx + 1 == total_runs
-                else f"Fertig: {run_idx + 1}/{total_runs} (nächstes Bild startet...)"
-            )
-            status_msg = (
-                f"{done_prefix} | Qwen Kontur-Inpaint ({used_unet} | {mask_desc}) | {orig_w}×{orig_h} (Work {work_w}×{work_h}) | "
-                f"Denoise: {used_denoise:.2f} | Mask Grow: {used_grow}px | Blur: {used_blur}px | Grain: {grain_label} | "
-                f"Seeds: {seeds_str} | Steps: {used_steps} ({used_sampler}/{used_scheduler}) | "
-                f"CFG: {used_cfg:.1f} ({cfg_norm_label}) | LoRAs: {lora_label} | "
-                f"Dauer: {elapsed:.1f}s | Letzte Prompt-ID: {last_prompt_id}"
-            )
-            is_all_done = run_idx + 1 == total_runs
-            done_pct = 100.0 if is_all_done else ((run_idx + 1) / total_runs) * 100.0
-            if is_all_done:
-                progress(1.0, desc="Fertig")
-            p_html = render_progress_html(
-                progress_title,
-                detail=f"{run_idx + 1}/{total_runs} Bild(er) abgeschlossen ({mask_desc})",
-                percent=done_pct,
-                elapsed_s=elapsed,
-                state="done" if is_all_done else "running",
-            )
-            yield (
-                latest_image,
-                gallery_items,
-                latest_image,
-                latest_mask_preview,
-                p_html,
-                status_msg,
-            )
-
-    except Exception as exc:  # noqa: BLE001
-        err_html = render_progress_html(
-            progress_title,
-            detail="Kontur-Inpaint fehlgeschlagen",
-            percent=0.0,
-            elapsed_s=time.monotonic() - started,
-            state="error",
-        )
-        yield (
-            latest_image,
-            gallery_items,
-            latest_image,
-            latest_mask_preview,
-            err_html,
-            f"FEHLER (Qwen Kontur-Inpaint):\n{exc}",
         )
 
 
@@ -4316,10 +3665,10 @@ def build_ui() -> gr.Blocks:
             with gr.Tab("Studio (Generierung)"):
                 with gr.Row():
                     model_select = gr.Dropdown(
-                        choices=[MODEL_QWEN, MODEL_WAN, MODEL_QWEN_INPAINT],
+                        choices=[MODEL_QWEN, MODEL_WAN],
                         value=MODEL_QWEN,
                         label="Aktives Modell",
-                        info="Wechselt zwischen Qwen Bild-Edit/T2I, Qwen Kontur- & Falten-Inpaint und Wan 2.2 Video. Leert VRAM (/free) nur beim Wechsel zwischen Qwen und Wan.",
+                        info="Wechselt zwischen Qwen-Image-2.1 (Bild-Edit / T2I / Inpainting) und Wan 2.2 Video. Leert VRAM (/free) beim Modellwechsel.",
                         interactive=True,
                         scale=3,
                     )
@@ -4379,22 +3728,99 @@ def build_ui() -> gr.Blocks:
                                     "Preset: nacktscanner quality (26 Steps, CFG 5.0, BF16, 1280px, 2×)",
                                     variant="secondary",
                                 )
+                            qwen_mode_in = gr.Radio(
+                                choices=QWEN_MODE_CHOICES,
+                                value=QWEN_MODE_STANDARD,
+                                label="Modus (Edit / Inpainting)",
+                                info="Standard = Vollbild-Edit oder T2I. Inpainting per Prompt = Auto-Maske via Florence-2 + SAM2 (auch im Bulk-Modus). Manuelles Inpainting = Pinsel-Maske oder Masken-Upload; außerhalb der Maske bleibt das Original 100 % unverändert.",
+                            )
+                            with gr.Group(visible=False) as qwen_inpaint_prompt_group:
+                                with gr.Row():
+                                    qwen_mask_prompt_in = gr.Textbox(
+                                        label="Masken-Prompt (Objekt für Auto-Maske)",
+                                        info="Englische Objektbezeichnung für automatische Segmentierung (z. B. clothing, shirt, dress, pants, bikini).",
+                                        value=QWEN_DEFAULT_MASK_PROMPT,
+                                        placeholder="z. B. clothing, shirt, top, dress, skirt, pants, underwear",
+                                        scale=3,
+                                    )
+                                    qwen_mask_index_in = gr.Textbox(
+                                        label="Objekt-Index (optional)",
+                                        info="Leer = alle Treffer; z. B. 0 oder 0,1.",
+                                        value="",
+                                        placeholder="leer = alle",
+                                        scale=1,
+                                    )
+                                    qwen_preview_mask_btn = gr.Button(
+                                        "Nur Maske testen (Vorschau)",
+                                        variant="secondary",
+                                        scale=1,
+                                    )
                             qwen_image_in = gr.Image(
-                                label="Eingabebild (<image1> – Edit-Ziel; leer lassen für reines Text-to-Image)",
+                                label="Eingabebild (<image1> – Edit-/Inpaint-Ziel; im Standard-Modus leer lassen für Text-to-Image)",
                                 type="pil",
                                 image_mode="RGB",
                                 sources=("upload", "clipboard"),
+                                visible=True,
                             )
                             with gr.Accordion(
-                                "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Stapelverarbeitung)",
+                                "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Standard & Prompt-Inpainting)",
                                 open=True,
-                            ):
+                                visible=True,
+                            ) as qwen_bulk_accordion:
                                 qwen_bulk_images_in = gr.File(
                                     label="Bulk-Eingabebilder (mehrere Bilder auswählen – überschreibt Einzelbild solange befüllt)",
                                     file_count="multiple",
                                     file_types=["image"],
                                     type="filepath",
                                 )
+                            with gr.Group(visible=False) as qwen_inpaint_manual_group:
+                                qwen_editor_in = gr.ImageEditor(
+                                    label="Originalbild + Pinsel-Maskierung (Bereich übermalen)",
+                                    type="pil",
+                                    image_mode="RGBA",
+                                    format="png",
+                                    sources=("upload", "clipboard"),
+                                    transforms=(),
+                                    brush=gr.Brush(
+                                        default_size=40,
+                                        colors=[
+                                            "rgba(255, 50, 50, 0.65)",
+                                            "rgba(255, 255, 255, 0.75)",
+                                        ],
+                                        default_color="rgba(255, 50, 50, 0.65)",
+                                        color_mode="fixed",
+                                    ),
+                                    eraser=gr.Eraser(default_size=40),
+                                    height=520,
+                                )
+                                with gr.Accordion(
+                                    "Optional: Fertige binäre Maske hochladen (überschreibt Pinsel)",
+                                    open=False,
+                                ):
+                                    qwen_mask_override_in = gr.Image(
+                                        label="Binäre Maske (Weiß = Inpaint, Schwarz = Original behalten)",
+                                        type="pil",
+                                        image_mode="L",
+                                        sources=("upload", "clipboard"),
+                                    )
+                            with gr.Group(visible=False) as qwen_inpaint_controls_group:
+                                with gr.Row():
+                                    qwen_mask_blur_in = gr.Slider(
+                                        label="Mask Blur (px)",
+                                        info="Weicher Übergang (Feathering) zum 100 % unberührten Originalfoto (Standard 16 px).",
+                                        minimum=0,
+                                        maximum=32,
+                                        step=1,
+                                        value=QWEN_DEFAULT_MASK_BLUR,
+                                    )
+                                    qwen_mask_grow_in = gr.Slider(
+                                        label="Mask Grow (px)",
+                                        info="Erweitert die Maske um N Pixel vor dem Weichzeichnen (Standard 8 px).",
+                                        minimum=0,
+                                        maximum=24,
+                                        step=1,
+                                        value=QWEN_DEFAULT_MASK_GROW,
+                                    )
                             with gr.Accordion("Optionales Referenzbild (<image2>)", open=False):
                                 qwen_ref_image_in = gr.Image(
                                     label="Referenzbild (<image2> – z. B. Outfit/Stil, im Prompt als <image2> ansprechen)",
@@ -4738,256 +4164,6 @@ def build_ui() -> gr.Blocks:
                                     scale=1,
                                 )
 
-                        with gr.Column(visible=False) as qwen_inpaint_panel:
-                            with gr.Row():
-                                qwen_inpaint_preset_in = gr.Dropdown(
-                                    label="Kontur-Inpaint-Preset",
-                                    info="Befüllt Regler (Denoise, Mask Blur/Grow, Omni-LoRA, Haut-Korn) und das Haupt-Prompt-Feld direkt per Auswahl – danach bleibt alles frei editierbar.",
-                                    choices=QWEN_INPAINT_PRESET_CHOICES,
-                                    value=QWEN_INPAINT_PRESET_CLOTHES,
-                                    interactive=True,
-                                    scale=3,
-                                )
-                                qwen_inpaint_turbo_in = gr.Checkbox(
-                                    label="Turbo-Modus (8 Steps, ~6–8× schneller)",
-                                    info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0, euler/simple & Arbeitsauflösung 1280 für jedes Preset (Prompt, Denoise & LoRA 1 bleiben erhalten).",
-                                    value=False,
-                                    scale=2,
-                                )
-                            with gr.Row():
-                                qwen_inpaint_unet_in = gr.Dropdown(
-                                    label="Qwen Diffusion-Modell",
-                                    info="BF16 = feinste Stoff-/Hauttextur (32-GB-GPU). INT8 = halber VRAM-Bedarf (24-GB-GPU).",
-                                    choices=initial_qwen_unets,
-                                    value=initial_qwen_unets[0],
-                                    scale=3,
-                                )
-                                qwen_inpaint_realism_in = gr.Checkbox(
-                                    label="Fotorealismus-Boost",
-                                    info="Hängt automatisch Foto-Textur/Filmgrain an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
-                                    value=True,
-                                    scale=2,
-                                )
-                            qwen_inpaint_mask_mode_in = gr.Radio(
-                                choices=[
-                                    QWEN_INPAINT_MASK_MODE_PROMPT,
-                                    QWEN_INPAINT_MASK_MODE_MANUAL,
-                                ],
-                                value=QWEN_INPAINT_MASK_MODE_PROMPT,
-                                label="Maskierungs-Quelle",
-                                info="Auto-Maske erzeugt die Maske automatisch per Text-Prompt (Florence-2 + SAM2). Manuell nutzt deine Pinsel-Maskierung oder eine hochgeladene Maske.",
-                            )
-                            with gr.Group(visible=True) as qwen_inpaint_auto_mask_group:
-                                with gr.Row():
-                                    qwen_inpaint_mask_prompt_in = gr.Textbox(
-                                        label="Masken-Prompt (Objekt)",
-                                        info="Englische Objektbezeichnung für automatische Segmentierung (z. B. shirt, t-shirt, top, clothing, dress, jeans).",
-                                        value=QWEN_INPAINT_DEFAULT_MASK_PROMPT,
-                                        placeholder="z. B. shirt, t-shirt, top, clothing, dress, skirt, jeans, underwear",
-                                        scale=3,
-                                    )
-                                    qwen_inpaint_mask_index_in = gr.Textbox(
-                                        label="Objekt-Index (optional)",
-                                        info="Leer = alle Treffer; z. B. 0 oder 0,1.",
-                                        value="",
-                                        placeholder="leer = alle",
-                                        scale=1,
-                                    )
-                                    qwen_inpaint_preview_mask_btn = gr.Button(
-                                        "Nur Maske testen (Vorschau)",
-                                        variant="secondary",
-                                        scale=1,
-                                    )
-                                qwen_inpaint_auto_image_in = gr.Image(
-                                    label="Eingabebild (Auto-Maske per Prompt – kein Pinsel nötig)",
-                                    type="pil",
-                                    image_mode="RGB",
-                                    sources=("upload", "clipboard"),
-                                    height=460,
-                                )
-                            with gr.Group(visible=False) as qwen_inpaint_manual_group:
-                                qwen_inpaint_editor_in = gr.ImageEditor(
-                                    label="Originalbild + Pinsel-Maskierung (Bereich übermalen)",
-                                    type="pil",
-                                    image_mode="RGBA",
-                                    format="png",
-                                    sources=("upload", "clipboard"),
-                                    transforms=(),
-                                    brush=gr.Brush(
-                                        default_size=40,
-                                        colors=[
-                                            "rgba(255, 50, 50, 0.65)",
-                                            "rgba(255, 255, 255, 0.75)",
-                                        ],
-                                        default_color="rgba(255, 50, 50, 0.65)",
-                                        color_mode="fixed",
-                                    ),
-                                    eraser=gr.Eraser(default_size=40),
-                                    height=520,
-                                )
-                                with gr.Accordion(
-                                    "Optional: Fertige binäre Auto-Maske hochladen (überschreibt Pinsel)",
-                                    open=False,
-                                ):
-                                    qwen_inpaint_mask_override_in = gr.Image(
-                                        label="Binäre Maske (Weiß = Inpaint, Schwarz = Original behalten)",
-                                        type="pil",
-                                        image_mode="L",
-                                        sources=("upload", "clipboard"),
-                                    )
-                            qwen_inpaint_prompt_in = gr.Textbox(
-                                label="Inpainting-Prompt (Kleidung / Material / Falten)",
-                                info="Beschreibe den gewünschten Stoff/Look im maskierten Bereich – Original-Falten und Schatten bleiben über Denoise erhalten.",
-                                lines=4,
-                                placeholder=QWEN_INPAINT_CLOTHES_PLACEHOLDER,
-                            )
-                            with gr.Row():
-                                gr.Markdown("### Qwen-Image-2.1 LoRA (/workspace/ComfyUI/models/loras)")
-                                qwen_inpaint_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
-                            with gr.Row():
-                                qwen_inpaint_lora_1_in = gr.Dropdown(
-                                    label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
-                                    info="Haupt-Adapter für unzensiertes Editing.",
-                                    choices=initial_loras,
-                                    value="None",
-                                    scale=3,
-                                )
-                                qwen_inpaint_strength_1_in = gr.Slider(
-                                    label="Stärke 1",
-                                    minimum=0.0,
-                                    maximum=2.0,
-                                    step=0.05,
-                                    value=0.0,
-                                    scale=2,
-                                )
-                            with gr.Row():
-                                qwen_inpaint_lora_2_in = gr.Dropdown(
-                                    label="LoRA 2 (optional, z. B. 8-Step Turbo)",
-                                    choices=initial_loras,
-                                    value="None",
-                                    scale=3,
-                                )
-                                qwen_inpaint_strength_2_in = gr.Slider(
-                                    label="Stärke 2",
-                                    minimum=0.0,
-                                    maximum=2.0,
-                                    step=0.05,
-                                    value=1.0,
-                                    scale=2,
-                                )
-                            qwen_inpaint_denoise_in = gr.Slider(
-                                label="Denoising Strength",
-                                info="0.45–0.65 = leichte Stoff-/Falten-Anpassung; 0.80–0.95 = starkes Durchscheinen / sichtbare Haut; 1.00 = voller Qwen-Edit nur innerhalb der Maske.",
-                                minimum=0.20,
-                                maximum=1.0,
-                                step=0.01,
-                                value=QWEN_INPAINT_DEFAULT_DENOISE,
-                            )
-                            with gr.Row():
-                                qwen_inpaint_mask_blur_in = gr.Slider(
-                                    label="Mask Blur (px)",
-                                    info="Weicher Übergang (Feathering) zum 100 % unberührten Originalfoto (Standard 18 px).",
-                                    minimum=0,
-                                    maximum=32,
-                                    step=1,
-                                    value=QWEN_INPAINT_DEFAULT_MASK_BLUR,
-                                )
-                                qwen_inpaint_mask_grow_in = gr.Slider(
-                                    label="Mask Grow (px)",
-                                    info="Erweitert die Pinselmaske um N Pixel vor dem Weichzeichnen (Standard 6 px).",
-                                    minimum=0,
-                                    maximum=24,
-                                    step=1,
-                                    value=QWEN_INPAINT_DEFAULT_MASK_GROW,
-                                )
-                            qwen_inpaint_grain_in = gr.Slider(
-                                label="Haut-Korn (Grain)",
-                                info="Leichtes Sensor-Korn (ImageAddNoise) nur auf der generierten Fläche vor dem Stitch-Back gegen Plastik-Haut (0.00 = aus/Bypass, 0.03 = Anatomie-Standard).",
-                                minimum=0.0,
-                                maximum=0.15,
-                                step=0.01,
-                                value=QWEN_INPAINT_DEFAULT_GRAIN,
-                            )
-                            with gr.Row():
-                                qwen_inpaint_steps_in = gr.Slider(
-                                    label="Steps",
-                                    minimum=4,
-                                    maximum=50,
-                                    step=1,
-                                    value=QWEN_DEFAULT_STEPS,
-                                )
-                                qwen_inpaint_cfg_in = gr.Slider(
-                                    label="CFG",
-                                    minimum=1.0,
-                                    maximum=10.0,
-                                    step=0.5,
-                                    value=QWEN_DEFAULT_CFG,
-                                )
-                                qwen_inpaint_seed_in = gr.Number(
-                                    label="Seed (-1 = Zufall)",
-                                    value=-1,
-                                    precision=0,
-                                )
-                            qwen_inpaint_num_generations_in = gr.Slider(
-                                label="Anzahl Generierungen",
-                                info="Erzeugt N Varianten nacheinander (VRAM-sicher) in der Galerie.",
-                                minimum=1,
-                                maximum=MAX_GENERATIONS,
-                                step=1,
-                                value=1,
-                            )
-                            with gr.Accordion(
-                                "Erweitert (Sampler, CFGNorm, Negativ-Prompt, Auflösung)",
-                                open=False,
-                            ):
-                                with gr.Row():
-                                    qwen_inpaint_sampler_in = gr.Dropdown(
-                                        label="Sampler",
-                                        choices=QWEN_SAMPLER_CHOICES,
-                                        value=QWEN_DEFAULT_SAMPLER,
-                                    )
-                                    qwen_inpaint_scheduler_in = gr.Dropdown(
-                                        label="Scheduler",
-                                        choices=QWEN_SCHEDULER_CHOICES,
-                                        value=QWEN_DEFAULT_SCHEDULER,
-                                    )
-                                    qwen_inpaint_cfg_norm_in = gr.Slider(
-                                        label="CFGNorm Stärke",
-                                        minimum=0.0,
-                                        maximum=2.0,
-                                        step=0.05,
-                                        value=QWEN_DEFAULT_CFG_NORM,
-                                    )
-                                qwen_inpaint_neg_prompt_in = gr.Textbox(
-                                    label="Negativ-Prompt (aktiv ab CFG > 1.0)",
-                                    lines=2,
-                                    value=QWEN_REALISM_NEG_DEFAULT,
-                                    placeholder=QWEN_REALISM_NEG_DEFAULT,
-                                )
-                                with gr.Row():
-                                    qwen_inpaint_resolution_in = gr.Dropdown(
-                                        label="Arbeits-Auflösung (Pixelbudget)",
-                                        info="0 = Originalgröße (auf 32er-Vielfaches gerundet). Stitch-Back skaliert immer exakt auf Originalgröße.",
-                                        choices=[0, 1024, 1280, 1536, 2048],
-                                        value=QWEN_DEFAULT_RESOLUTION,
-                                    )
-                                    qwen_inpaint_cache_dtype_in = gr.Dropdown(
-                                        label="KV-Cache Präzision",
-                                        choices=["default", "int8", "int4"],
-                                        value="default",
-                                    )
-                            with gr.Row():
-                                qwen_inpaint_run_btn = gr.Button(
-                                    "Inpaint generieren (Kontur & Falten)",
-                                    variant="primary",
-                                    scale=3,
-                                )
-                                qwen_inpaint_cancel_btn = gr.Button(
-                                    "Sofort abbrechen",
-                                    variant="stop",
-                                    scale=1,
-                                )
-
                     with gr.Column(scale=1):
                         latest_result_out = gr.Image(
                             label="Aktuelles Ergebnis (Direktansicht / Download)",
@@ -5005,8 +4181,8 @@ def build_ui() -> gr.Blocks:
                             height=300,
                             visible=True,
                         )
-                        qwen_inpaint_mask_preview_out = gr.Image(
-                            label="Masken-Vorschau (Kontur-Inpaint)",
+                        qwen_mask_preview_out = gr.Image(
+                            label="Masken-Vorschau (Inpainting)",
                             type="pil",
                             format="png",
                             interactive=False,
@@ -5045,7 +4221,7 @@ def build_ui() -> gr.Blocks:
                 with gr.Row():
                     viewer_filter_in = gr.Textbox(
                         label="Filter (Dateiname / Unterordner)",
-                        placeholder="z. B. qwen21_edit, contour, 00012 (leer = alle)",
+                        placeholder="z. B. qwen21_edit, qwen21_inpaint, 00012 (leer = alle)",
                         value="",
                         scale=3,
                     )
@@ -5113,14 +4289,13 @@ def build_ui() -> gr.Blocks:
 
         model_select.change(
             fn=on_model_change,
-            inputs=[model_select, active_model_state],
+            inputs=[model_select, active_model_state, qwen_mode_in],
             outputs=[
                 qwen_panel,
                 wan_panel,
-                qwen_inpaint_panel,
                 latest_result_out,
                 result_out,
-                qwen_inpaint_mask_preview_out,
+                qwen_mask_preview_out,
                 send_to_wan_btn,
                 video_out,
                 active_model_state,
@@ -5144,20 +4319,10 @@ def build_ui() -> gr.Blocks:
             inputs=[qwen_unet_in],
             outputs=[status_out],
         )
-        qwen_inpaint_unet_in.change(
-            fn=on_qwen_unet_change,
-            inputs=[qwen_inpaint_unet_in],
-            outputs=[status_out],
-        )
         qwen_refresh_btn.click(
             fn=refresh_qwen_loras,
             inputs=[qwen_lora_1_in, qwen_lora_2_in],
             outputs=[qwen_lora_1_in, qwen_lora_2_in],
-        )
-        qwen_inpaint_refresh_btn.click(
-            fn=refresh_qwen_loras,
-            inputs=[qwen_inpaint_lora_1_in, qwen_inpaint_lora_2_in],
-            outputs=[qwen_inpaint_lora_1_in, qwen_inpaint_lora_2_in],
         )
         wan_slot_components = [
             wan_lora_high_1_in,
@@ -5262,13 +4427,46 @@ def build_ui() -> gr.Blocks:
             inputs=[],
             outputs=qwen_preset_outputs,
         )
+        qwen_mode_in.change(
+            fn=on_qwen_mode_change,
+            inputs=[qwen_mode_in],
+            outputs=[
+                qwen_image_in,
+                qwen_bulk_accordion,
+                qwen_inpaint_prompt_group,
+                qwen_inpaint_manual_group,
+                qwen_inpaint_controls_group,
+                qwen_mask_preview_out,
+            ],
+            queue=False,
+        )
+        qwen_preview_mask_btn.click(
+            fn=run_qwen_auto_mask_preview,
+            inputs=[
+                qwen_image_in,
+                qwen_bulk_images_in,
+                qwen_mask_prompt_in,
+                qwen_mask_index_in,
+                qwen_mask_blur_in,
+                qwen_mask_grow_in,
+                session_id_state,
+            ],
+            outputs=[qwen_mask_preview_out, progress_html_out, status_out],
+        )
         qwen_run_btn.click(
             fn=run_qwen_edit,
             inputs=[
                 qwen_unet_in,
                 qwen_realism_in,
+                qwen_mode_in,
                 qwen_image_in,
                 qwen_bulk_images_in,
+                qwen_editor_in,
+                qwen_mask_override_in,
+                qwen_mask_prompt_in,
+                qwen_mask_index_in,
+                qwen_mask_blur_in,
+                qwen_mask_grow_in,
                 qwen_ref_image_in,
                 qwen_prompt_in,
                 qwen_neg_prompt_in,
@@ -5292,119 +4490,13 @@ def build_ui() -> gr.Blocks:
                 latest_result_out,
                 result_out,
                 last_qwen_image_state,
+                qwen_mask_preview_out,
                 qwen_bulk_zip_out,
                 progress_html_out,
                 status_out,
             ],
         )
         qwen_cancel_btn.click(
-            fn=request_cancel,
-            inputs=[session_id_state],
-            outputs=[status_out],
-            queue=False,
-        )
-        qwen_inpaint_preset_outputs = [
-            qwen_inpaint_denoise_in,
-            qwen_inpaint_mask_blur_in,
-            qwen_inpaint_mask_grow_in,
-            qwen_inpaint_lora_1_in,
-            qwen_inpaint_strength_1_in,
-            qwen_inpaint_lora_2_in,
-            qwen_inpaint_strength_2_in,
-            qwen_inpaint_grain_in,
-            qwen_inpaint_steps_in,
-            qwen_inpaint_cfg_in,
-            qwen_inpaint_sampler_in,
-            qwen_inpaint_scheduler_in,
-            qwen_inpaint_cfg_norm_in,
-            qwen_inpaint_realism_in,
-            qwen_inpaint_resolution_in,
-            qwen_inpaint_prompt_in,
-            qwen_inpaint_neg_prompt_in,
-            qwen_inpaint_mask_prompt_in,
-            status_out,
-        ]
-        qwen_inpaint_preset_in.change(
-            fn=apply_qwen_inpaint_preset,
-            inputs=[qwen_inpaint_preset_in, qwen_inpaint_turbo_in],
-            outputs=qwen_inpaint_preset_outputs,
-        )
-        qwen_inpaint_turbo_in.change(
-            fn=toggle_qwen_inpaint_turbo,
-            inputs=[qwen_inpaint_turbo_in],
-            outputs=[
-                qwen_inpaint_lora_2_in,
-                qwen_inpaint_strength_2_in,
-                qwen_inpaint_steps_in,
-                qwen_inpaint_cfg_in,
-                qwen_inpaint_sampler_in,
-                qwen_inpaint_scheduler_in,
-                qwen_inpaint_resolution_in,
-                status_out,
-            ],
-            queue=False,
-        )
-        qwen_inpaint_mask_mode_in.change(
-            fn=on_qwen_inpaint_mask_mode_change,
-            inputs=[qwen_inpaint_mask_mode_in],
-            outputs=[qwen_inpaint_auto_mask_group, qwen_inpaint_manual_group],
-            queue=False,
-        )
-        qwen_inpaint_preview_mask_btn.click(
-            fn=run_qwen_auto_mask_preview,
-            inputs=[
-                qwen_inpaint_auto_image_in,
-                qwen_inpaint_editor_in,
-                qwen_inpaint_mask_prompt_in,
-                qwen_inpaint_mask_index_in,
-                qwen_inpaint_mask_blur_in,
-                qwen_inpaint_mask_grow_in,
-                session_id_state,
-            ],
-            outputs=[qwen_inpaint_mask_preview_out, progress_html_out, status_out],
-        )
-        qwen_inpaint_run_btn.click(
-            fn=run_qwen_contour_inpaint,
-            inputs=[
-                qwen_inpaint_unet_in,
-                qwen_inpaint_realism_in,
-                qwen_inpaint_mask_mode_in,
-                qwen_inpaint_mask_prompt_in,
-                qwen_inpaint_mask_index_in,
-                qwen_inpaint_auto_image_in,
-                qwen_inpaint_editor_in,
-                qwen_inpaint_mask_override_in,
-                qwen_inpaint_prompt_in,
-                qwen_inpaint_neg_prompt_in,
-                qwen_inpaint_lora_1_in,
-                qwen_inpaint_strength_1_in,
-                qwen_inpaint_lora_2_in,
-                qwen_inpaint_strength_2_in,
-                qwen_inpaint_denoise_in,
-                qwen_inpaint_mask_blur_in,
-                qwen_inpaint_mask_grow_in,
-                qwen_inpaint_grain_in,
-                qwen_inpaint_steps_in,
-                qwen_inpaint_cfg_in,
-                qwen_inpaint_sampler_in,
-                qwen_inpaint_scheduler_in,
-                qwen_inpaint_cfg_norm_in,
-                qwen_inpaint_seed_in,
-                qwen_inpaint_num_generations_in,
-                qwen_inpaint_resolution_in,
-                qwen_inpaint_cache_dtype_in,
-                session_id_state,
-            ],
-            outputs=[
-                latest_result_out,
-                result_out,
-                last_qwen_image_state,
-                qwen_inpaint_mask_preview_out,
-                progress_html_out,
-                status_out,
-            ],
-        )
-        qwen_inpaint_cancel_btn.click(
             fn=request_cancel,
             inputs=[session_id_state],
             outputs=[status_out],
@@ -5418,10 +4510,9 @@ def build_ui() -> gr.Blocks:
                 wan_image_in,
                 qwen_panel,
                 wan_panel,
-                qwen_inpaint_panel,
                 latest_result_out,
                 result_out,
-                qwen_inpaint_mask_preview_out,
+                qwen_mask_preview_out,
                 send_to_wan_btn,
                 video_out,
                 active_model_state,
