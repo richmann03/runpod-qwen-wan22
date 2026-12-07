@@ -180,6 +180,8 @@ html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
 .qmp-primary { background: var(--button-primary-background-fill, #f97316); color: var(--button-primary-text-color, #fff); border-color: transparent; }
 .qmp-size { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
 .qmp-size-input { width: 140px; }
+.qmp-zoom { display: flex; align-items: center; gap: 4px; }
+.qmp-zoom-val { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
 .qmp-colors { display: flex; gap: 4px; }
 .qmp-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.4); cursor: pointer; padding: 0; }
 .qmp-swatch.qmp-active { outline: 2px solid var(--color-accent, #f97316); outline-offset: 1px; }
@@ -187,6 +189,8 @@ html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
 .qmp-stage { position: relative; width: 100%; height: 560px; border-radius: 8px; overflow: hidden;
   background: repeating-conic-gradient(#2a2f3a 0% 25%, #232733 0% 50%) 50% / 24px 24px; }
 .qmp-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.qmp-view.qmp-pan-ready { cursor: grab; }
+.qmp-view.qmp-panning { cursor: grabbing; }
 .qmp-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
   padding: 16px; pointer-events: none; opacity: 0.8; }
 .qmp-root.qmp-fullscreen { position: fixed; inset: 0; z-index: 2147483000; width: 100vw; height: 100dvh;
@@ -204,9 +208,13 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
   const COLORS = [["Rot", "rgb(255,50,50)"], ["Grün", "rgb(50,220,120)"], ["Weiß", "rgb(255,255,255)"]];
   const OVERLAY_ALPHA = 0.55;
   const MAX_UNDO = 15;
+  const MIN_ZOOM = 1;
+  const MAX_ZOOM = 12;
   const S = { root: null, stage: null, view: null, ctx: null, ro: null, bg: null, mask: null, mctx: null,
     tint: null, tctx: null, tool: "brush", size: 40, color: COLORS[0][1], drawing: false, last: null,
-    pointerId: null, undo: [], fullscreen: false, hover: null, raf: 0, fit: { x: 0, y: 0, s: 1, dpr: 1 } };
+    pointerId: null, undo: [], fullscreen: false, hover: null, hovering: false, raf: 0,
+    zoom: 1, panX: 0, panY: 0, panning: false, panStart: null, spaceDown: false,
+    fit: { x: 0, y: 0, s: 1, baseS: 1, dpr: 1, w: 1, h: 1 } };
 
   function findHost() {
     let h = document.getElementById(HOST_ID);
@@ -226,6 +234,8 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     brushBtn.textContent = "🖌 Pinsel";
     const eraseBtn = el("button", "qmp-btn qmp-tool", { type: "button", "data-tool": "eraser" });
     eraseBtn.textContent = "⌫ Radierer";
+    const panBtn = el("button", "qmp-btn qmp-tool", { type: "button", "data-tool": "pan", title: "Bildausschnitt verschieben (oder Rechts-/Mittelklick / Leertaste+Ziehen)" });
+    panBtn.textContent = "✋ Verschieben";
     const sizeWrap = el("label", "qmp-size");
     sizeWrap.append("Größe ");
     const size = el("input", "qmp-size-input", { type: "range", min: "4", max: "250", step: "1", value: String(S.size) });
@@ -238,15 +248,23 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
       b.style.background = c;
       colors.append(b);
     });
+    const zoomWrap = el("div", "qmp-zoom");
+    const zoomOutBtn = el("button", "qmp-btn", { type: "button", "data-action": "zoom-out", title: "Herauszoomen" });
+    zoomOutBtn.textContent = "−";
+    const zoomResetBtn = el("button", "qmp-btn qmp-zoom-val", { type: "button", "data-action": "zoom-reset", title: "Zoom zurücksetzen (100%)" });
+    zoomResetBtn.textContent = "100%";
+    const zoomInBtn = el("button", "qmp-btn", { type: "button", "data-action": "zoom-in", title: "Hineinzoomen" });
+    zoomInBtn.textContent = "+";
+    zoomWrap.append(zoomOutBtn, zoomResetBtn, zoomInBtn);
     const undoBtn = el("button", "qmp-btn", { type: "button", "data-action": "undo" });
     undoBtn.textContent = "↶ Rückgängig";
     const clearBtn = el("button", "qmp-btn", { type: "button", "data-action": "clear" });
     clearBtn.textContent = "✕ Maske leeren";
     const fsBtn = el("button", "qmp-btn qmp-primary", { type: "button", "data-action": "fullscreen" });
     fsBtn.textContent = ENTER;
-    bar.append(brushBtn, eraseBtn, sizeWrap, colors, undoBtn, clearBtn, fsBtn);
+    bar.append(brushBtn, eraseBtn, panBtn, sizeWrap, colors, zoomWrap, undoBtn, clearBtn, fsBtn);
     const hint = el("div", "qmp-hint");
-    hint.textContent = "Vollbild-Maskeneditor · Esc beendet · Pinsel markiert den zu ändernden Bereich, Radierer entfernt Maske";
+    hint.textContent = "Vollbild-Maskeneditor · Esc beendet · Mausrad / + − zoomt · Rechtsklick, Leertaste+Ziehen oder ✋ verschiebt";
     const stage = el("div", "qmp-stage");
     const view = el("canvas", "qmp-view");
     const empty = el("div", "qmp-empty");
@@ -255,13 +273,34 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     root.append(bar, hint, stage);
     bar.addEventListener("click", onToolbarClick);
     size.addEventListener("input", () => { S.size = parseInt(size.value, 10) || 40; sizeVal.textContent = S.size + " px"; requestRender(); });
+    view.addEventListener("wheel", onWheel, { passive: false });
+    view.addEventListener("pointerenter", () => { S.hovering = true; });
     view.addEventListener("pointerdown", onDown);
     view.addEventListener("pointermove", onMove);
     view.addEventListener("pointerup", onUp);
     view.addEventListener("pointercancel", onUp);
-    view.addEventListener("pointerleave", () => { if (!S.drawing) { S.hover = null; requestRender(); } });
+    view.addEventListener("pointerleave", () => { S.hovering = false; if (!S.drawing && !S.panning) { S.hover = null; requestRender(); } });
     view.addEventListener("contextmenu", (e) => e.preventDefault());
     return root;
+  }
+  function syncZoomLabel() {
+    const zb = S.root && S.root.querySelector(".qmp-zoom-val");
+    if (zb) zb.textContent = Math.round(S.zoom * 100) + "%";
+  }
+  function syncCursor() {
+    if (!S.view) return;
+    S.view.classList.toggle("qmp-pan-ready", !S.panning && (S.tool === "pan" || S.spaceDown));
+    S.view.classList.toggle("qmp-panning", S.panning);
+  }
+  function clampPan(w, h) {
+    if (!S.bg) { S.panX = 0; S.panY = 0; return; }
+    const iw = S.bg.width, ih = S.bg.height;
+    const baseS = Math.min(w / iw, h / ih);
+    const s = baseS * S.zoom;
+    const maxPanX = Math.max(0, (iw * s - w) / (2 * s));
+    const maxPanY = Math.max(0, (ih * s - h) / (2 * s));
+    S.panX = Math.max(-maxPanX, Math.min(maxPanX, S.panX));
+    S.panY = Math.max(-maxPanY, Math.min(maxPanY, S.panY));
   }
   function bindStage() {
     const stage = S.root.querySelector(".qmp-stage");
@@ -272,6 +311,7 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
       S.ctx = S.view.getContext("2d");
       S.ro = new ResizeObserver(() => requestRender());
       S.ro.observe(stage);
+      syncCursor();
     }
     requestRender();
   }
@@ -299,10 +339,14 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     if (empty) empty.style.display = S.bg ? "none" : "flex";
     if (!S.bg) return;
     const iw = S.bg.width, ih = S.bg.height;
-    const s = Math.min(w / iw, h / ih);
-    const dw = iw * s, dh = ih * s, x = (w - dw) / 2, y = (h - dh) / 2;
-    S.fit = { x, y, s, dpr };
-    ctx.imageSmoothingEnabled = true;
+    const baseS = Math.min(w / iw, h / ih);
+    const s = baseS * S.zoom;
+    clampPan(w, h);
+    const dw = iw * s, dh = ih * s;
+    const x = w / 2 - (iw / 2 - S.panX) * s;
+    const y = h / 2 - (ih / 2 - S.panY) * s;
+    S.fit = { x, y, s, baseS, dpr, w, h };
+    ctx.imageSmoothingEnabled = s < 3;
     ctx.drawImage(S.bg, x, y, dw, dh);
     const t = S.tctx;
     t.globalCompositeOperation = "copy";
@@ -314,13 +358,44 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     ctx.globalAlpha = OVERLAY_ALPHA;
     ctx.drawImage(S.tint, x, y, dw, dh);
     ctx.globalAlpha = 1;
-    if (S.hover) {
+    if (S.hover && !S.panning && !S.spaceDown && S.tool !== "pan") {
       const r = Math.max(1, (S.size / 2) * s);
       const hx = S.hover.x * dpr, hy = S.hover.y * dpr;
       ctx.lineWidth = Math.max(1, dpr);
       ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.stroke();
       ctx.beginPath(); ctx.arc(hx, hy, Math.max(1, r - dpr), 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.stroke();
     }
+  }
+  function zoomAt(factor, cxCss, cyCss) {
+    if (!S.bg || !S.view) return;
+    const f = S.fit, iw = S.bg.width, ih = S.bg.height;
+    const px = cxCss * f.dpr, py = cyCss * f.dpr;
+    const imgX = (px - f.x) / f.s, imgY = (py - f.y) / f.s;
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, S.zoom * factor));
+    if (nextZoom <= 1.001) {
+      S.zoom = 1; S.panX = 0; S.panY = 0;
+    } else {
+      const newS = f.baseS * nextZoom;
+      S.zoom = nextZoom;
+      S.panX = (px - f.w / 2) / newS - (imgX - iw / 2);
+      S.panY = (py - f.h / 2) / newS - (imgY - ih / 2);
+      clampPan(f.w, f.h);
+    }
+    syncZoomLabel();
+    requestRender();
+  }
+  function resetZoom() {
+    S.zoom = 1; S.panX = 0; S.panY = 0;
+    syncZoomLabel();
+    requestRender();
+  }
+  function onWheel(e) {
+    if (!S.bg) return;
+    e.preventDefault();
+    const r = S.view.getBoundingClientRect();
+    const cx = e.clientX - r.left, cy = e.clientY - r.top;
+    const step = e.ctrlKey ? (-e.deltaY * 0.01) : (-Math.sign(e.deltaY) * Math.min(0.25, Math.max(0.12, Math.abs(e.deltaY) / 400)));
+    zoomAt(Math.exp(step), cx, cy);
   }
   function toImg(e) {
     const r = S.view.getBoundingClientRect();
@@ -344,6 +419,15 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
   }
   function onDown(e) {
     if (!S.bg || !S.mctx) return;
+    if (S.tool === "pan" || S.spaceDown || (e.pointerType === "mouse" && (e.button === 1 || e.button === 2))) {
+      e.preventDefault();
+      try { S.view.setPointerCapture(e.pointerId); } catch (_) {}
+      S.panning = true; S.pointerId = e.pointerId;
+      S.panStart = { clientX: e.clientX, clientY: e.clientY, panX: S.panX, panY: S.panY };
+      syncCursor();
+      requestRender();
+      return;
+    }
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     try { S.view.setPointerCapture(e.pointerId); } catch (_) {}
@@ -358,6 +442,15 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     if (!S.view) return;
     const p = toImg(e);
     S.hover = { x: p.cx, y: p.cy };
+    if (S.panning && e.pointerId === S.pointerId && S.panStart) {
+      const dx = e.clientX - S.panStart.clientX;
+      const dy = e.clientY - S.panStart.clientY;
+      S.panX = S.panStart.panX + (dx * S.fit.dpr) / S.fit.s;
+      S.panY = S.panStart.panY + (dy * S.fit.dpr) / S.fit.s;
+      clampPan(S.fit.w, S.fit.h);
+      requestRender();
+      return;
+    }
     if (S.drawing && e.pointerId === S.pointerId && S.mctx) {
       let evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
       if (!evs.length) evs = [e];
@@ -366,10 +459,18 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     requestRender();
   }
   function onUp(e) {
+    if (S.panning && e.pointerId === S.pointerId) {
+      S.panning = false; S.panStart = null;
+      try { S.view.releasePointerCapture(e.pointerId); } catch (_) {}
+      syncCursor();
+      requestRender();
+      return;
+    }
     if (S.drawing && e.pointerId === S.pointerId) {
       S.drawing = false; S.last = null;
       try { S.view.releasePointerCapture(e.pointerId); } catch (_) {}
     }
+    syncCursor();
     requestRender();
   }
   function onToolbarClick(ev) {
@@ -378,6 +479,8 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     if (btn.dataset.tool) {
       S.tool = btn.dataset.tool;
       S.root.querySelectorAll(".qmp-tool").forEach((b) => b.classList.toggle("qmp-active", b === btn));
+      syncCursor();
+      requestRender();
       return;
     }
     if (btn.dataset.color) {
@@ -387,7 +490,10 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
       return;
     }
     const a = btn.dataset.action;
-    if (a === "undo") { const d = S.undo.pop(); if (d && S.mctx) S.mctx.putImageData(d, 0, 0); requestRender(); }
+    if (a === "zoom-in") { if (S.stage) zoomAt(1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2); }
+    else if (a === "zoom-out") { if (S.stage) zoomAt(1 / 1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2); }
+    else if (a === "zoom-reset") { resetZoom(); }
+    else if (a === "undo") { const d = S.undo.pop(); if (d && S.mctx) S.mctx.putImageData(d, 0, 0); requestRender(); }
     else if (a === "clear") { if (S.mctx) { pushUndo(); S.mctx.clearRect(0, 0, S.mask.width, S.mask.height); } requestRender(); }
     else if (a === "fullscreen") { setFullscreen(!S.fullscreen); }
   }
@@ -406,6 +512,8 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
   }
   function setBackground(dataUrl) {
     attach();
+    S.zoom = 1; S.panX = 0; S.panY = 0;
+    syncZoomLabel();
     if (!dataUrl) {
       S.bg = null; S.mask = null; S.mctx = null; S.tint = null; S.tctx = null; S.undo = [];
       requestRender();
@@ -437,10 +545,45 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     o.fillStyle = "#000"; o.fillRect(0, 0, w, h); o.drawImage(S.mask, 0, 0);
     return out.toDataURL("image/png");
   }
+  function isEditableTarget(el) {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  }
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && S.fullscreen) { ev.preventDefault(); ev.stopPropagation(); setFullscreen(false); }
+    if (ev.key === "Escape" && S.fullscreen) { ev.preventDefault(); ev.stopPropagation(); setFullscreen(false); return; }
+    const tgt = (ev.composedPath && ev.composedPath()[0]) || ev.target;
+    if (!(S.fullscreen || S.hovering) || isEditableTarget(tgt)) return;
+    if (ev.code === "Space") {
+      ev.preventDefault();
+      if (!S.spaceDown) { S.spaceDown = true; syncCursor(); requestRender(); }
+    } else if (ev.key === "+" || ev.key === "=") {
+      ev.preventDefault();
+      if (S.stage) zoomAt(1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2);
+    } else if (ev.key === "-") {
+      ev.preventDefault();
+      if (S.stage) zoomAt(1 / 1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2);
+    } else if (ev.key === "0") {
+      ev.preventDefault();
+      resetZoom();
+    }
   }, true);
-  window.__qwenMaskPainter = { attach, setBackground, exportMask, setFullscreen };
+  document.addEventListener("keyup", (ev) => {
+    if (ev.code === "Space" && S.spaceDown) { S.spaceDown = false; syncCursor(); requestRender(); }
+  }, true);
+  window.addEventListener("blur", () => {
+    if (S.spaceDown) { S.spaceDown = false; syncCursor(); requestRender(); }
+  });
+  window.__qwenMaskPainter = {
+    attach,
+    setBackground,
+    exportMask,
+    setFullscreen,
+    zoomAt,
+    resetZoom,
+    getState: () => ({ zoom: S.zoom, panX: S.panX, panY: S.panY, fullscreen: S.fullscreen, tool: S.tool }),
+  };
   attach();
   setInterval(attach, 1000);
 })();
@@ -475,7 +618,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 ### Die drei Qwen-Modi
 - **Standard (Vollbild-Edit / T2I):** Bearbeitet das gesamte Bild gemäß Prompt (oder erzeugt ohne Eingabebild ein neues Bild per Text-to-Image). Unterstützt Bulk-Stapelverarbeitung und `<image2>`-Referenzbild.
 - **Inpainting per Prompt (Auto-Maske: Florence-2 + SAM2):** Erkennt das gewünschte Objekt automatisch über einen englischen Begriff (z. B. `clothing`, `shirt`, `dress`) und ändert **nur** diesen Bereich; alles außerhalb der Maske bleibt 100 % vom Original erhalten. Unterstützt ebenfalls den Bulk-Modus.
-- **Manuelles Inpainting (Pinsel / Masken-Upload):** Das oben hochgeladene Bild wird automatisch verkleinert (max. 1024 px) in den leichten Canvas-Masken-Editor geladen. Übermale dort mit **🖌 Pinsel** (Anzeigefarbe Rot, Grün oder Weiß; Größe anpassbar) den gewünschten Bereich oder korrigiere mit **⌫ Radierer**, **↶ Rückgängig** und **✕ Maske leeren**. Per **⛶ Vollbildmodus** lässt sich der Editor auf den gesamten Bildschirm vergrößern (`Esc` zum Beenden), wobei Pinselstriche erhalten bleiben. Während des Malens findet kein Upload statt – die Maske wird erst bei **▶ Generieren** einmalig übertragen und automatisch auf das Original in **voller Auflösung** skaliert (oder lade im Accordion eine fertige Schwarz/Weiß-Maske hoch).
+- **Manuelles Inpainting (Pinsel / Masken-Upload):** Das oben hochgeladene Bild wird automatisch verkleinert (max. 1024 px) in den leichten Canvas-Masken-Editor geladen. Übermale dort mit **🖌 Pinsel** (Anzeigefarbe Rot, Grün oder Weiß; Größe anpassbar) den gewünschten Bereich oder korrigiere mit **⌫ Radierer**, **↶ Rückgängig** und **✕ Maske leeren**. Zum genauen Arbeiten zoomst du per Mausrad oder **+ / −** (`100%` setzt zurück) bis `1200 %` ins Bild hinein und verschiebst den Ausschnitt per **✋ Verschieben**, Rechts-/Mittelklick-Ziehen oder `Leertaste`+Ziehen. Per **⛶ Vollbildmodus** lässt sich der Editor auf den gesamten Bildschirm vergrößern (`Esc` zum Beenden), wobei Pinselstriche erhalten bleiben. Während des Malens findet kein Upload statt – die Maske wird erst bei **▶ Generieren** einmalig übertragen und automatisch auf das Original in **voller Auflösung** skaliert (oder lade im Accordion eine fertige Schwarz/Weiß-Maske hoch).
 
 ---
 
@@ -492,7 +635,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 | **nacktscanner quality** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 5.0, CFGNorm 1.0, Omni-LoRA 1.0 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Semi-Sheer-Prompt. |
 | **Nur Maske testen (Vorschau)** | Qwen → ③ Maske (Prompt) | Führt nur Florence-2 + SAM2 + Grow/Blur aus und zeigt die erzeugte Maske rechts als Vorschau, ohne ein Bild zu generieren – ideal zum schnellen Testen des Masken-Prompts. |
 | **Bild in Masken-Editor laden / Maske zurücksetzen** | Qwen → ③ Maske (Manuell) | Lädt das oben hochgeladene Eingabebild verkleinert (max. 1024 px) neu in den Masken-Editor und löscht alle bisherigen Pinselstriche. |
-| **⛶ Vollbildmodus** | Qwen → ③ Maske (Manuell) | Öffnet bzw. schließt den Canvas-Masken-Editor im Vollbildmodus über das gesamte Browserfenster (auch per `Esc` beendbar); Pinsel, Radierer, Größe, Rückgängig, Maske leeren und gezeichnete Striche bleiben ohne Server-Upload erhalten. |
+| **⛶ Vollbildmodus** | Qwen → ③ Maske (Manuell) | Öffnet bzw. schließt den Canvas-Masken-Editor im Vollbildmodus über das gesamte Browserfenster (auch per `Esc` beendbar); Pinsel, Radierer, Zoom (`+`/`−`/Mausrad), Verschieben (`✋`/Rechtsklick/`Leertaste`), Größe, Rückgängig, Maske leeren und gezeichnete Striche bleiben ohne Server-Upload erhalten. |
 | **LoRAs aktualisieren** | Qwen → Feineinstellungen | Scannt `/workspace/ComfyUI/models/loras` neu (z. B. nach Upload eigener LoRAs per JupyterLab) ohne Neustart. |
 | **▶ Generieren** | Qwen → ⑥ Generieren | Startet die Qwen-Generierung mit den aktuellen Einstellungen und streamt Fortschritt, Masken-Vorschau (bei Inpainting) und Ergebnisse nach rechts. |
 | **■ Sofort abbrechen** | Qwen / Wan | Sendet denselben Sofort-Abbruch an ComfyUI wie der Stopp-Knopf oben. |
@@ -4188,8 +4331,9 @@ def build_ui() -> gr.Blocks:
                                 gr.Markdown("### ③ Maske festlegen (Manuell per Pinsel)")
                                 gr.Markdown(
                                     "ℹ️ Das oben unter ② hochgeladene Bild erscheint automatisch (max. 1024 px) im Masken-Editor. "
-                                    "Mit **🖌 Pinsel** markierst du den zu ändernden Bereich, **⌫ Radierer** / **↶ Rückgängig** / **✕ Maske leeren** korrigieren, "
-                                    "**⛶ Vollbildmodus** vergrößert die Zeichenfläche (Beenden mit `Esc`). Beim Malen wird nichts hochgeladen – "
+                                    "Mit **🖌 Pinsel** markierst du den zu ändernden Bereich, **⌫ Radierer** / **↶ Rückgängig** / **✕ Maske leeren** korrigieren. "
+                                    "**Zoom** über Mausrad oder **+ / −** (**100%** setzt zurück), **Verschieben** über **✋ Verschieben**, Rechts-/Mittelklick-Ziehen oder `Leertaste`+Ziehen, "
+                                    "**⛶ Vollbildmodus** vergrößert auf den ganzen Bildschirm (Beenden mit `Esc`). Beim Malen wird nichts hochgeladen – "
                                     "die Maske wird erst beim Generieren einmalig übertragen und auf das Original in voller Auflösung skaliert."
                                 )
                                 qwen_editor_load_btn = gr.Button(
