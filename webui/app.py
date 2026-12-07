@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import copy
 import hashlib
 import html
@@ -27,7 +28,7 @@ from typing import Any
 
 import gradio as gr
 import requests
-from PIL import Image, ImageChops
+from PIL import Image
 
 COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/")
 LORAS_DIR = Path(os.environ.get("LORAS_DIR", "/workspace/ComfyUI/models/loras"))
@@ -159,201 +160,305 @@ QWEN_DEFAULT_MASK_PROMPT = "clothing"
 QWEN_DEFAULT_MASK_BLUR = 16
 QWEN_DEFAULT_MASK_GROW = 8
 QWEN_EDITOR_MAX_SIDE = 1024
-QWEN_EDITOR_NORMAL_HEIGHT = 560
 QWEN_EDITOR_FS_ENTER_LABEL = "⛶ Vollbildmodus"
 QWEN_EDITOR_FS_EXIT_LABEL = "✕ Vollbild beenden (Esc)"
+QWEN_MASK_PAINTER_HOST_ID = "qwen-mask-painter-host"
 QWEN_FLORENCE_MODEL = "microsoft/Florence-2-large"
 QWEN_SAM2_MODEL = "sam2.1_hiera_base_plus.safetensors"
 
 CUSTOM_CSS = """
-html.qwen-editor-fs-open,
-body.qwen-editor-fs-open {
-    overflow: hidden !important;
-}
-.gradio-container:has(#qwen-editor-shell.qwen-editor-fullscreen),
-.gradio-container *:has(#qwen-editor-shell.qwen-editor-fullscreen) {
-    overflow: visible !important;
-    transform: none !important;
-    filter: none !important;
-    backdrop-filter: none !important;
-    contain: none !important;
-    isolation: auto !important;
-    z-index: auto !important;
-}
-#qwen-editor-toolbar {
-    align-items: stretch;
-    gap: 8px;
-}
-#qwen-editor-fs-banner {
-    display: none;
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-}
-.qwen-fs-banner-inner {
-    padding: 6px 12px;
-    border-radius: 8px;
-    background: var(--background-fill-secondary, rgba(30, 41, 59, 0.92));
-    border: 1px solid var(--border-color-primary, rgba(148, 163, 184, 0.3));
-    color: var(--body-text-color, #e2e8f0);
-    font-size: 0.9rem;
-    line-height: 1.35;
-}
-#qwen-editor-shell.qwen-editor-fullscreen {
-    position: fixed !important;
-    inset: 0 !important;
-    width: 100vw !important;
-    height: 100dvh !important;
-    max-width: 100vw !important;
-    max-height: 100dvh !important;
-    margin: 0 !important;
-    padding: 12px 16px 14px 16px !important;
-    z-index: 99999 !important;
-    background: var(--background-fill-primary, #0b0f19) !important;
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 8px !important;
-    box-sizing: border-box !important;
-    overflow: hidden !important;
-}
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-editor-toolbar,
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-editor-fs-banner {
-    flex: 0 0 auto !important;
-}
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-editor-fs-banner {
-    display: block !important;
-}
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-mask-editor {
-    flex: 1 1 0% !important;
-    height: auto !important;
-    min-height: 0 !important;
-    max-height: none !important;
-    width: 100% !important;
-    display: flex !important;
-    flex-direction: column !important;
-}
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-mask-editor .image-container,
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-mask-editor .wrap,
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-mask-editor [data-testid="image"],
-#qwen-editor-shell.qwen-editor-fullscreen #qwen-mask-editor .qwen-fs-stretch {
-    flex: 1 1 0% !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    max-height: none !important;
-}
+.qwen-hidden-bridge { display: none !important; }
+#qwen-mask-painter-host { padding: 0 !important; min-height: 0 !important; }
+html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
+.qmp-root { display: flex; flex-direction: column; gap: 8px; width: 100%; box-sizing: border-box;
+  font-family: var(--font, ui-sans-serif, system-ui, sans-serif); color: var(--body-text-color, #e5e7eb); }
+.qmp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.qmp-btn { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border-color-primary, #475569);
+  background: var(--button-secondary-background-fill, #1f2937); color: inherit; cursor: pointer; font-size: 0.9rem; line-height: 1.2; }
+.qmp-btn:hover { filter: brightness(1.15); }
+.qmp-btn.qmp-active { outline: 2px solid var(--color-accent, #f97316); }
+.qmp-primary { background: var(--button-primary-background-fill, #f97316); color: var(--button-primary-text-color, #fff); border-color: transparent; }
+.qmp-size { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.qmp-size-input { width: 140px; }
+.qmp-colors { display: flex; gap: 4px; }
+.qmp-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.4); cursor: pointer; padding: 0; }
+.qmp-swatch.qmp-active { outline: 2px solid var(--color-accent, #f97316); outline-offset: 1px; }
+.qmp-hint { display: none; font-size: 0.85rem; opacity: 0.85; }
+.qmp-stage { position: relative; width: 100%; height: 560px; border-radius: 8px; overflow: hidden;
+  background: repeating-conic-gradient(#2a2f3a 0% 25%, #232733 0% 50%) 50% / 24px 24px; }
+.qmp-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.qmp-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: 16px; pointer-events: none; opacity: 0.8; }
+.qmp-root.qmp-fullscreen { position: fixed; inset: 0; z-index: 2147483000; width: 100vw; height: 100dvh;
+  padding: 12px 16px; background: var(--background-fill-primary, #0b0f19); }
+.qmp-root.qmp-fullscreen .qmp-hint { display: block; }
+.qmp-root.qmp-fullscreen .qmp-stage { flex: 1 1 auto; height: auto; min-height: 0; }
 """
 
-_QWEN_EDITOR_FS_BOOTSTRAP = f"""
-(() => {{
-    if (window.__qwenEditorFs) {{
-        return;
-    }}
-    const ENTER_LABEL = {json.dumps(QWEN_EDITOR_FS_ENTER_LABEL)};
-    const EXIT_LABEL = {json.dumps(QWEN_EDITOR_FS_EXIT_LABEL)};
+_QWEN_MASK_PAINTER_BOOTSTRAP = """
+(() => {
+  if (window.__qwenMaskPainter) { window.__qwenMaskPainter.attach(); return; }
+  const HOST_ID = __QMP_HOST_ID__;
+  const ENTER = __QMP_ENTER__;
+  const EXIT = __QMP_EXIT__;
+  const COLORS = [["Rot", "rgb(255,50,50)"], ["Grün", "rgb(50,220,120)"], ["Weiß", "rgb(255,255,255)"]];
+  const OVERLAY_ALPHA = 0.55;
+  const MAX_UNDO = 15;
+  const S = { root: null, stage: null, view: null, ctx: null, ro: null, bg: null, mask: null, mctx: null,
+    tint: null, tctx: null, tool: "brush", size: 40, color: COLORS[0][1], drawing: false, last: null,
+    pointerId: null, undo: [], fullscreen: false, hover: null, raf: 0, fit: { x: 0, y: 0, s: 1, dpr: 1 } };
 
-    function getRoot() {{
-        const gradioApp = document.querySelector("gradio-app");
-        return gradioApp && gradioApp.shadowRoot ? gradioApp.shadowRoot : document;
-    }}
+  function findHost() {
+    let h = document.getElementById(HOST_ID);
+    if (!h) { const ga = document.querySelector("gradio-app"); if (ga && ga.shadowRoot) h = ga.shadowRoot.getElementById(HOST_ID); }
+    return h;
+  }
+  function el(tag, cls, attrs) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function buildRoot() {
+    const root = el("div", "qmp-root");
+    const bar = el("div", "qmp-toolbar");
+    const brushBtn = el("button", "qmp-btn qmp-tool qmp-active", { type: "button", "data-tool": "brush" });
+    brushBtn.textContent = "🖌 Pinsel";
+    const eraseBtn = el("button", "qmp-btn qmp-tool", { type: "button", "data-tool": "eraser" });
+    eraseBtn.textContent = "⌫ Radierer";
+    const sizeWrap = el("label", "qmp-size");
+    sizeWrap.append("Größe ");
+    const size = el("input", "qmp-size-input", { type: "range", min: "4", max: "250", step: "1", value: String(S.size) });
+    const sizeVal = el("span", "qmp-size-val");
+    sizeVal.textContent = S.size + " px";
+    sizeWrap.append(size, sizeVal);
+    const colors = el("div", "qmp-colors");
+    COLORS.forEach(([name, c], i) => {
+      const b = el("button", "qmp-swatch" + (i === 0 ? " qmp-active" : ""), { type: "button", title: "Anzeigefarbe " + name, "data-color": c });
+      b.style.background = c;
+      colors.append(b);
+    });
+    const undoBtn = el("button", "qmp-btn", { type: "button", "data-action": "undo" });
+    undoBtn.textContent = "↶ Rückgängig";
+    const clearBtn = el("button", "qmp-btn", { type: "button", "data-action": "clear" });
+    clearBtn.textContent = "✕ Maske leeren";
+    const fsBtn = el("button", "qmp-btn qmp-primary", { type: "button", "data-action": "fullscreen" });
+    fsBtn.textContent = ENTER;
+    bar.append(brushBtn, eraseBtn, sizeWrap, colors, undoBtn, clearBtn, fsBtn);
+    const hint = el("div", "qmp-hint");
+    hint.textContent = "Vollbild-Maskeneditor · Esc beendet · Pinsel markiert den zu ändernden Bereich, Radierer entfernt Maske";
+    const stage = el("div", "qmp-stage");
+    const view = el("canvas", "qmp-view");
+    const empty = el("div", "qmp-empty");
+    empty.textContent = "Bitte oben unter ② ein Bild hochladen – es erscheint dann automatisch hier.";
+    stage.append(view, empty);
+    root.append(bar, hint, stage);
+    bar.addEventListener("click", onToolbarClick);
+    size.addEventListener("input", () => { S.size = parseInt(size.value, 10) || 40; sizeVal.textContent = S.size + " px"; requestRender(); });
+    view.addEventListener("pointerdown", onDown);
+    view.addEventListener("pointermove", onMove);
+    view.addEventListener("pointerup", onUp);
+    view.addEventListener("pointercancel", onUp);
+    view.addEventListener("pointerleave", () => { if (!S.drawing) { S.hover = null; requestRender(); } });
+    view.addEventListener("contextmenu", (e) => e.preventDefault());
+    return root;
+  }
+  function bindStage() {
+    const stage = S.root.querySelector(".qmp-stage");
+    if (S.stage !== stage) {
+      if (S.ro) S.ro.disconnect();
+      S.stage = stage;
+      S.view = S.root.querySelector(".qmp-view");
+      S.ctx = S.view.getContext("2d");
+      S.ro = new ResizeObserver(() => requestRender());
+      S.ro.observe(stage);
+    }
+    requestRender();
+  }
+  function attach() {
+    if (!S.root) S.root = buildRoot();
+    if (S.fullscreen) { if (!S.root.isConnected) document.body.appendChild(S.root); bindStage(); return; }
+    const host = findHost();
+    if (!host) return;
+    if (S.root.parentNode !== host) host.appendChild(S.root);
+    bindStage();
+  }
+  function requestRender() { if (S.raf) return; S.raf = requestAnimationFrame(render); }
+  function render() {
+    S.raf = 0;
+    const view = S.view, stage = S.stage;
+    if (!view || !stage || !stage.isConnected) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(stage.clientWidth * dpr));
+    const h = Math.max(1, Math.round(stage.clientHeight * dpr));
+    if (view.width !== w || view.height !== h) { view.width = w; view.height = h; }
+    const ctx = S.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const empty = S.root.querySelector(".qmp-empty");
+    if (empty) empty.style.display = S.bg ? "none" : "flex";
+    if (!S.bg) return;
+    const iw = S.bg.width, ih = S.bg.height;
+    const s = Math.min(w / iw, h / ih);
+    const dw = iw * s, dh = ih * s, x = (w - dw) / 2, y = (h - dh) / 2;
+    S.fit = { x, y, s, dpr };
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(S.bg, x, y, dw, dh);
+    const t = S.tctx;
+    t.globalCompositeOperation = "copy";
+    t.drawImage(S.mask, 0, 0);
+    t.globalCompositeOperation = "source-in";
+    t.fillStyle = S.color;
+    t.fillRect(0, 0, iw, ih);
+    t.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = OVERLAY_ALPHA;
+    ctx.drawImage(S.tint, x, y, dw, dh);
+    ctx.globalAlpha = 1;
+    if (S.hover) {
+      const r = Math.max(1, (S.size / 2) * s);
+      const hx = S.hover.x * dpr, hy = S.hover.y * dpr;
+      ctx.lineWidth = Math.max(1, dpr);
+      ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(hx, hy, Math.max(1, r - dpr), 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.stroke();
+    }
+  }
+  function toImg(e) {
+    const r = S.view.getBoundingClientRect();
+    const cx = e.clientX - r.left, cy = e.clientY - r.top, f = S.fit;
+    return { cx, cy, x: (cx * f.dpr - f.x) / f.s, y: (cy * f.dpr - f.y) / f.s };
+  }
+  function stroke(a, b) {
+    const m = S.mctx;
+    m.save();
+    m.globalCompositeOperation = S.tool === "eraser" ? "destination-out" : "source-over";
+    m.strokeStyle = "#fff"; m.fillStyle = "#fff"; m.lineWidth = S.size; m.lineCap = "round"; m.lineJoin = "round";
+    m.beginPath();
+    if (a.x === b.x && a.y === b.y) { m.arc(b.x, b.y, S.size / 2, 0, Math.PI * 2); m.fill(); }
+    else { m.moveTo(a.x, a.y); m.lineTo(b.x, b.y); m.stroke(); }
+    m.restore();
+  }
+  function pushUndo() {
+    if (!S.mctx) return;
+    S.undo.push(S.mctx.getImageData(0, 0, S.mask.width, S.mask.height));
+    if (S.undo.length > MAX_UNDO) S.undo.shift();
+  }
+  function onDown(e) {
+    if (!S.bg || !S.mctx) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    try { S.view.setPointerCapture(e.pointerId); } catch (_) {}
+    pushUndo();
+    S.drawing = true; S.pointerId = e.pointerId;
+    const p = toImg(e);
+    S.last = p; stroke(p, p);
+    S.hover = { x: p.cx, y: p.cy };
+    requestRender();
+  }
+  function onMove(e) {
+    if (!S.view) return;
+    const p = toImg(e);
+    S.hover = { x: p.cx, y: p.cy };
+    if (S.drawing && e.pointerId === S.pointerId && S.mctx) {
+      let evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+      if (!evs.length) evs = [e];
+      for (const ce of evs) { const q = toImg(ce); stroke(S.last, q); S.last = q; }
+    }
+    requestRender();
+  }
+  function onUp(e) {
+    if (S.drawing && e.pointerId === S.pointerId) {
+      S.drawing = false; S.last = null;
+      try { S.view.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    requestRender();
+  }
+  function onToolbarClick(ev) {
+    const btn = ev.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.tool) {
+      S.tool = btn.dataset.tool;
+      S.root.querySelectorAll(".qmp-tool").forEach((b) => b.classList.toggle("qmp-active", b === btn));
+      return;
+    }
+    if (btn.dataset.color) {
+      S.color = btn.dataset.color;
+      S.root.querySelectorAll(".qmp-swatch").forEach((b) => b.classList.toggle("qmp-active", b === btn));
+      requestRender();
+      return;
+    }
+    const a = btn.dataset.action;
+    if (a === "undo") { const d = S.undo.pop(); if (d && S.mctx) S.mctx.putImageData(d, 0, 0); requestRender(); }
+    else if (a === "clear") { if (S.mctx) { pushUndo(); S.mctx.clearRect(0, 0, S.mask.width, S.mask.height); } requestRender(); }
+    else if (a === "fullscreen") { setFullscreen(!S.fullscreen); }
+  }
+  function setFullscreen(on) {
+    if (!S.root) attach();
+    if (!S.root) return;
+    S.fullscreen = !!on;
+    if (S.fullscreen) { document.body.appendChild(S.root); }
+    else { const host = findHost(); if (host) host.appendChild(S.root); }
+    S.root.classList.toggle("qmp-fullscreen", S.fullscreen);
+    document.documentElement.classList.toggle("qmp-fs-open", S.fullscreen);
+    document.body.classList.toggle("qmp-fs-open", S.fullscreen);
+    const fb = S.root.querySelector('[data-action="fullscreen"]');
+    if (fb) fb.textContent = S.fullscreen ? EXIT : ENTER;
+    bindStage();
+  }
+  function setBackground(dataUrl) {
+    attach();
+    if (!dataUrl) {
+      S.bg = null; S.mask = null; S.mctx = null; S.tint = null; S.tctx = null; S.undo = [];
+      requestRender();
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const bg = document.createElement("canvas"); bg.width = w; bg.height = h;
+      bg.getContext("2d").drawImage(img, 0, 0);
+      const mask = document.createElement("canvas"); mask.width = w; mask.height = h;
+      const tint = document.createElement("canvas"); tint.width = w; tint.height = h;
+      S.bg = bg; S.mask = mask; S.mctx = mask.getContext("2d", { willReadFrequently: true });
+      S.tint = tint; S.tctx = tint.getContext("2d"); S.undo = [];
+      attach(); requestRender();
+    };
+    img.onerror = () => console.error("[qwen-mask-painter] Hintergrundbild konnte nicht geladen werden.");
+    img.src = dataUrl;
+  }
+  function exportMask() {
+    if (!S.mask || !S.bg || !S.mctx) return "";
+    const w = S.mask.width, h = S.mask.height;
+    const d = S.mctx.getImageData(0, 0, w, h).data;
+    let any = false;
+    for (let i = 3; i < d.length; i += 4) { if (d[i] > 0) { any = true; break; } }
+    if (!any) return "";
+    const out = document.createElement("canvas"); out.width = w; out.height = h;
+    const o = out.getContext("2d");
+    o.fillStyle = "#000"; o.fillRect(0, 0, w, h); o.drawImage(S.mask, 0, 0);
+    return out.toDataURL("image/png");
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && S.fullscreen) { ev.preventDefault(); ev.stopPropagation(); setFullscreen(false); }
+  }, true);
+  window.__qwenMaskPainter = { attach, setBackground, exportMask, setFullscreen };
+  attach();
+  setInterval(attach, 1000);
+})();
+""".replace("__QMP_ENTER__", json.dumps(QWEN_EDITOR_FS_ENTER_LABEL)).replace(
+    "__QMP_EXIT__", json.dumps(QWEN_EDITOR_FS_EXIT_LABEL)
+).replace("__QMP_HOST_ID__", json.dumps(QWEN_MASK_PAINTER_HOST_ID)).strip()
 
-    function findEl(id) {{
-        const docEl = document.getElementById(id);
-        if (docEl) return docEl;
-        const root = getRoot();
-        return root && root.getElementById ? root.getElementById(id) : null;
-    }}
-
-    function getBtnElement() {{
-        const host = findEl("qwen-editor-fs-btn");
-        if (!host) return null;
-        if (host.tagName === "BUTTON") return host;
-        return host.querySelector("button") || host;
-    }}
-
-    function syncStretchAncestors(editor, active) {{
-        if (!editor) return;
-        if (!active) {{
-            editor.querySelectorAll(".qwen-fs-stretch").forEach((el) => {{
-                el.classList.remove("qwen-fs-stretch");
-            }});
-            return;
-        }}
-        editor.querySelectorAll("canvas").forEach((canvas) => {{
-            let cur = canvas.parentElement;
-            while (cur && cur !== editor) {{
-                const st = cur.style;
-                if (st && (st.height || st.maxHeight) && !(st.width && st.width.endsWith("px"))) {{
-                    cur.classList.add("qwen-fs-stretch");
-                }}
-                cur = cur.parentElement;
-            }}
-        }});
-    }}
-
-    function dispatchResizeBurst() {{
-        requestAnimationFrame(() => {{
-            window.dispatchEvent(new Event("resize"));
-        }});
-        setTimeout(() => window.dispatchEvent(new Event("resize")), 80);
-        setTimeout(() => window.dispatchEvent(new Event("resize")), 250);
-    }}
-
-    function isFullscreen() {{
-        const shell = findEl("qwen-editor-shell");
-        return Boolean(shell && shell.classList.contains("qwen-editor-fullscreen"));
-    }}
-
-    function setFullscreen(active) {{
-        const shell = findEl("qwen-editor-shell");
-        if (!shell) return false;
-        const editor = findEl("qwen-mask-editor");
-        const btn = getBtnElement();
-        const next = Boolean(active);
-
-        shell.classList.toggle("qwen-editor-fullscreen", next);
-        document.documentElement.classList.toggle("qwen-editor-fs-open", next);
-        document.body.classList.toggle("qwen-editor-fs-open", next);
-        syncStretchAncestors(editor, next);
-
-        if (btn) {{
-            btn.textContent = next ? EXIT_LABEL : ENTER_LABEL;
-            btn.setAttribute("aria-pressed", next ? "true" : "false");
-        }}
-
-        dispatchResizeBurst();
-        return next;
-    }}
-
-    function toggleFullscreen() {{
-        return setFullscreen(!isFullscreen());
-    }}
-
-    document.addEventListener(
-        "keydown",
-        (ev) => {{
-            if (ev.key === "Escape" && isFullscreen()) {{
-                ev.preventDefault();
-                ev.stopPropagation();
-                setFullscreen(false);
-            }}
-        }},
-        true
-    );
-
-    window.__qwenEditorFs = {{
-        setFullscreen,
-        toggleFullscreen,
-        isFullscreen,
-    }};
-}})();
-""".strip()
-
-QWEN_EDITOR_FS_INIT_JS = f"() => {{\n{_QWEN_EDITOR_FS_BOOTSTRAP}\n}}"
-QWEN_EDITOR_FS_TOGGLE_JS = (
-    f"() => {{\n{_QWEN_EDITOR_FS_BOOTSTRAP}\n"
-    "  if (window.__qwenEditorFs) { window.__qwenEditorFs.toggleFullscreen(); }\n}"
+QWEN_MASK_PAINTER_INIT_JS = "() => {\n" + _QWEN_MASK_PAINTER_BOOTSTRAP + "\n}"
+QWEN_MASK_SET_BG_JS = (
+    "(bg, mode) => {\n" + _QWEN_MASK_PAINTER_BOOTSTRAP + "\n"
+    "  if (mode !== " + json.dumps(QWEN_MODE_INPAINT_MANUAL) + ") { return; }\n"
+    "  window.__qwenMaskPainter.setBackground(bg || \"\");\n}"
 )
+QWEN_MASK_EXPORT_JS = (
+    "() => {\n" + _QWEN_MASK_PAINTER_BOOTSTRAP + "\n"
+    "  return window.__qwenMaskPainter ? window.__qwenMaskPainter.exportMask() : \"\";\n}"
+)
+QWEN_MASK_PAINTER_HTML = '<div class="qmp-mount"></div>'
 
 HELP_GUIDE_MD = """## Hilfe & Anleitung
 
@@ -370,7 +475,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 ### Die drei Qwen-Modi
 - **Standard (Vollbild-Edit / T2I):** Bearbeitet das gesamte Bild gemäß Prompt (oder erzeugt ohne Eingabebild ein neues Bild per Text-to-Image). Unterstützt Bulk-Stapelverarbeitung und `<image2>`-Referenzbild.
 - **Inpainting per Prompt (Auto-Maske: Florence-2 + SAM2):** Erkennt das gewünschte Objekt automatisch über einen englischen Begriff (z. B. `clothing`, `shirt`, `dress`) und ändert **nur** diesen Bereich; alles außerhalb der Maske bleibt 100 % vom Original erhalten. Unterstützt ebenfalls den Bulk-Modus.
-- **Manuelles Inpainting (Pinsel / Masken-Upload):** Das oben hochgeladene Bild wird automatisch verkleinert (max. 1024 px) in den Masken-Editor geladen. Übermale dort mit dem Pinsel (Rot, Grün oder Weiß) den gewünschten Bereich – per **⛶ Vollbildmodus** lässt sich der Editor auf den gesamten Bildschirm vergrößern (`Esc` zum Beenden), wobei bisherige Pinselstriche erhalten bleiben – oder lade im Accordion eine fertige Schwarz/Weiß-Maske hoch. Beim Generieren wird automatisch das Original in **voller Auflösung** verwendet und nur der maskierte Bereich zurückgestitcht.
+- **Manuelles Inpainting (Pinsel / Masken-Upload):** Das oben hochgeladene Bild wird automatisch verkleinert (max. 1024 px) in den leichten Canvas-Masken-Editor geladen. Übermale dort mit **🖌 Pinsel** (Anzeigefarbe Rot, Grün oder Weiß; Größe anpassbar) den gewünschten Bereich oder korrigiere mit **⌫ Radierer**, **↶ Rückgängig** und **✕ Maske leeren**. Per **⛶ Vollbildmodus** lässt sich der Editor auf den gesamten Bildschirm vergrößern (`Esc` zum Beenden), wobei Pinselstriche erhalten bleiben. Während des Malens findet kein Upload statt – die Maske wird erst bei **▶ Generieren** einmalig übertragen und automatisch auf das Original in **voller Auflösung** skaliert (oder lade im Accordion eine fertige Schwarz/Weiß-Maske hoch).
 
 ---
 
@@ -387,7 +492,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 | **nacktscanner quality** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 5.0, CFGNorm 1.0, Omni-LoRA 1.0 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Semi-Sheer-Prompt. |
 | **Nur Maske testen (Vorschau)** | Qwen → ③ Maske (Prompt) | Führt nur Florence-2 + SAM2 + Grow/Blur aus und zeigt die erzeugte Maske rechts als Vorschau, ohne ein Bild zu generieren – ideal zum schnellen Testen des Masken-Prompts. |
 | **Bild in Masken-Editor laden / Maske zurücksetzen** | Qwen → ③ Maske (Manuell) | Lädt das oben hochgeladene Eingabebild verkleinert (max. 1024 px) neu in den Masken-Editor und löscht alle bisherigen Pinselstriche. |
-| **⛶ Vollbildmodus** | Qwen → ③ Maske (Manuell) | Öffnet bzw. schließt den Masken-Editor im Vollbildmodus über das gesamte Browserfenster (auch per `Esc` beendbar); gezeichnete Pinselstriche bleiben erhalten. |
+| **⛶ Vollbildmodus** | Qwen → ③ Maske (Manuell) | Öffnet bzw. schließt den Canvas-Masken-Editor im Vollbildmodus über das gesamte Browserfenster (auch per `Esc` beendbar); Pinsel, Radierer, Größe, Rückgängig, Maske leeren und gezeichnete Striche bleiben ohne Server-Upload erhalten. |
 | **LoRAs aktualisieren** | Qwen → Feineinstellungen | Scannt `/workspace/ComfyUI/models/loras` neu (z. B. nach Upload eigener LoRAs per JupyterLab) ohne Neustart. |
 | **▶ Generieren** | Qwen → ⑥ Generieren | Startet die Qwen-Generierung mit den aktuellen Einstellungen und streamt Fortschritt, Masken-Vorschau (bei Inpainting) und Ergebnisse nach rechts. |
 | **■ Sofort abbrechen** | Qwen / Wan | Sendet denselben Sofort-Abbruch an ComfyUI wie der Stopp-Knopf oben. |
@@ -1838,42 +1943,49 @@ def make_editor_preview(image: Image.Image) -> Image.Image:
     return preview
 
 
+def image_to_data_url(image: Image.Image, quality: int = 92) -> str:
+    """Encode a PIL image as a JPEG data URL for client-side canvas preview."""
+    buf = BytesIO()
+    image.convert("RGB").save(buf, format="JPEG", quality=quality)
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
 def load_image_into_mask_editor(image: Image.Image | None, mode: str) -> Any:
-    """Push a downscaled preview of <image1> into the mask editor (manual inpainting only)."""
+    """Push a downscaled preview data URL of <image1> into the mask painter bridge (manual inpainting only)."""
     if mode != QWEN_MODE_INPAINT_MANUAL:
         return gr.update()
     if image is None:
-        return gr.update(value=None)
-    preview = make_editor_preview(image)
-    return gr.update(
-        value={"background": preview, "layers": [], "composite": preview}
-    )
+        return ""
+    return image_to_data_url(make_editor_preview(image))
 
 
-def extract_editor_background(editor_value: Any) -> Image.Image:
-    """Extract the RGB input image from gr.ImageEditor without requiring brush strokes."""
-    if not isinstance(editor_value, dict) or editor_value.get("background") is None:
-        raise ValueError("Bitte zuerst ein Eingabebild im Masken-Editor hochladen.")
-    bg_raw = editor_value["background"]
-    if not isinstance(bg_raw, Image.Image):
-        bg_raw = Image.open(bg_raw)
-    return bg_raw.convert("RGB")
+def decode_mask_data_url(data: str | None) -> Image.Image | None:
+    """Decode a base64 PNG/image data URL from the canvas mask painter into an L-mode image."""
+    if not data or not isinstance(data, str):
+        return None
+    stripped = data.strip()
+    if not stripped.startswith("data:image/") or "," not in stripped:
+        return None
+    _, b64_part = stripped.split(",", 1)
+    try:
+        raw = base64.b64decode(b64_part, validate=True)
+        with Image.open(BytesIO(raw)) as im:
+            im.load()
+            return im.convert("L")
+    except (ValueError, OSError, binascii.Error):
+        return None
 
 
-def extract_editor_image_and_mask(
-    editor_value: Any,
+def build_manual_inpaint_inputs(
+    original: Image.Image | None,
+    painted_mask_data: str | None,
     override_mask: Image.Image | None = None,
-    original: Image.Image | None = None,
 ) -> tuple[Image.Image, Image.Image]:
-    """Extract full-res RGB original image and aligned binary RGB mask (white = inpaint)."""
-    bg = (
-        extract_editor_background(editor_value)
-        if isinstance(editor_value, dict) and editor_value.get("background") is not None
-        else None
-    )
-    orig_rgb = original.convert("RGB") if original is not None else bg
-    if orig_rgb is None:
-        raise ValueError("Bitte zuerst oben ein Eingabebild hochladen.")
+    """Build full-res RGB original image and aligned binary RGB mask (white = inpaint)."""
+    if original is None:
+        raise ValueError("Bitte zuerst oben unter ② ein Eingabebild hochladen.")
+    orig_rgb = original.convert("RGB")
     target = orig_rgb.size
 
     if override_mask is not None:
@@ -1882,37 +1994,29 @@ def extract_editor_image_and_mask(
             mask_l = mask_l.resize(target, Image.Resampling.NEAREST)
         mask_l = mask_l.point(lambda p: 255 if p > 127 else 0)
     else:
-        if bg is None:
-            raise ValueError("Bitte im Masken-Editor den gewünschten Bereich übermalen.")
-        ed_size = bg.size
-        mask_l = Image.new("L", ed_size, 0)
-        for layer in editor_value.get("layers") or []:
-            if layer is None:
-                continue
-            layer_img = layer if isinstance(layer, Image.Image) else Image.open(layer)
-            layer_rgba = layer_img.convert("RGBA")
-            if layer_rgba.size != ed_size:
-                layer_rgba = layer_rgba.resize(ed_size, Image.Resampling.NEAREST)
-            alpha = layer_rgba.getchannel("A").point(lambda p: 255 if p > 0 else 0)
-            mask_l = ImageChops.lighter(mask_l, alpha)
-
-        if mask_l.getbbox() is None and editor_value.get("composite") is not None:
-            comp_raw = editor_value["composite"]
-            comp_img = (
-                comp_raw if isinstance(comp_raw, Image.Image) else Image.open(comp_raw)
+        painted = decode_mask_data_url(painted_mask_data)
+        if painted is None:
+            raise ValueError(
+                "Keine Maske erkannt – bitte den gewünschten Bereich im Masken-Editor mit dem Pinsel übermalen "
+                "(oder optional eine fertige binäre Maske hochladen)."
             )
-            comp_rgb = comp_img.convert("RGB")
-            if comp_rgb.size != ed_size:
-                comp_rgb = comp_rgb.resize(ed_size, Image.Resampling.NEAREST)
-            diff = ImageChops.difference(bg, comp_rgb).convert("L")
-            mask_l = diff.point(lambda p: 255 if p > 8 else 0)
-
-        if mask_l.size != target:
-            mask_l = mask_l.resize(target, Image.Resampling.NEAREST)
+        ow, oh = target
+        pw, ph = painted.size
+        if pw <= 0 or ph <= 0 or abs((ow / oh) - (pw / ph)) > 0.02 * (ow / oh):
+            raise ValueError(
+                "Die gemalte Maske passt nicht zum aktuellen Eingabebild – bitte „Bild in Masken-Editor laden / "
+                "Maske zurücksetzen“ klicken und neu malen."
+            )
+        mask_l = (
+            painted.resize(target, Image.Resampling.NEAREST)
+            if painted.size != target
+            else painted
+        )
+        mask_l = mask_l.point(lambda p: 255 if p > 127 else 0)
 
     if mask_l.getbbox() is None:
         raise ValueError(
-            "Keine Maske erkannt – bitte den gewünschten Bereich im Editor mit dem Pinsel übermalen "
+            "Keine Maske erkannt – bitte den gewünschten Bereich im Masken-Editor mit dem Pinsel übermalen "
             "(oder optional eine fertige binäre Maske hochladen)."
         )
 
@@ -2761,7 +2865,7 @@ def run_qwen_edit(
     inpaint_mode: str,
     primary_image: Image.Image | None,
     bulk_files: Any,
-    editor_value: Any,
+    painted_mask_data: str | None,
     mask_override: Image.Image | None,
     mask_prompt: str,
     mask_index: str,
@@ -2856,8 +2960,8 @@ def run_qwen_edit(
         mask_rgb: Image.Image | None = None
         mask_desc = ""
         if is_manual_inpaint:
-            orig_rgb, mask_rgb = extract_editor_image_and_mask(
-                editor_value, mask_override, original=primary_image
+            orig_rgb, mask_rgb = build_manual_inpaint_inputs(
+                primary_image, painted_mask_data, mask_override
             )
             is_bulk = False
             input_items: list[tuple[str, Image.Image | Path | None]] = [("input.png", orig_rgb)]
@@ -4083,55 +4187,37 @@ def build_ui() -> gr.Blocks:
                             with gr.Group(visible=False) as qwen_inpaint_manual_group:
                                 gr.Markdown("### ③ Maske festlegen (Manuell per Pinsel)")
                                 gr.Markdown(
-                                    "ℹ️ Lädt das oben unter ② hochgeladene Bild verkleinert (max. 1024 px) in den Editor und löscht vorhandene Pinselstriche. "
-                                    "Mit **⛶ Vollbildmodus** (oder `Esc` zum Beenden) vergrößerst du die Zeichenfläche auf den ganzen Bildschirm. "
-                                    "Beim Generieren wird automatisch wieder das Original in voller Auflösung verwendet."
+                                    "ℹ️ Das oben unter ② hochgeladene Bild erscheint automatisch (max. 1024 px) im Masken-Editor. "
+                                    "Mit **🖌 Pinsel** markierst du den zu ändernden Bereich, **⌫ Radierer** / **↶ Rückgängig** / **✕ Maske leeren** korrigieren, "
+                                    "**⛶ Vollbildmodus** vergrößert die Zeichenfläche (Beenden mit `Esc`). Beim Malen wird nichts hochgeladen – "
+                                    "die Maske wird erst beim Generieren einmalig übertragen und auf das Original in voller Auflösung skaliert."
                                 )
-                                with gr.Column(elem_id="qwen-editor-shell"):
-                                    with gr.Row(elem_id="qwen-editor-toolbar"):
-                                        qwen_editor_load_btn = gr.Button(
-                                            "Bild in Masken-Editor laden / Maske zurücksetzen",
-                                            variant="secondary",
-                                            scale=2,
-                                        )
-                                        qwen_editor_fs_btn = gr.Button(
-                                            QWEN_EDITOR_FS_ENTER_LABEL,
-                                            variant="primary",
-                                            elem_id="qwen-editor-fs-btn",
-                                            scale=1,
-                                        )
-                                    gr.HTML(
-                                        value=(
-                                            '<div class="qwen-fs-banner-inner">'
-                                            "<strong>Vollbild-Maskeneditor:</strong> Pinselstriche bleiben beim Wechsel erhalten · "
-                                            "Beenden mit <strong>Esc</strong> oder dem Button oben rechts."
-                                            "</div>"
-                                        ),
-                                        elem_id="qwen-editor-fs-banner",
-                                    )
-                                    qwen_editor_in = gr.ImageEditor(
-                                        label="Masken-Editor – mit dem Pinsel den Bereich übermalen, der verändert werden soll",
-                                        elem_id="qwen-mask-editor",
-                                        type="pil",
-                                        image_mode="RGBA",
-                                        format="png",
-                                        sources=(),
-                                        layers=False,
-                                        transforms=(),
-                                        fixed_canvas=False,
-                                        brush=gr.Brush(
-                                            default_size=40,
-                                            colors=[
-                                                "rgba(255, 50, 50, 0.65)",
-                                                "rgba(50, 220, 120, 0.65)",
-                                                "rgba(255, 255, 255, 0.75)",
-                                            ],
-                                            default_color="rgba(255, 50, 50, 0.65)",
-                                            color_mode="fixed",
-                                        ),
-                                        eraser=gr.Eraser(default_size=40),
-                                        height=QWEN_EDITOR_NORMAL_HEIGHT,
-                                    )
+                                qwen_editor_load_btn = gr.Button(
+                                    "Bild in Masken-Editor laden / Maske zurücksetzen",
+                                    variant="secondary",
+                                )
+                                gr.HTML(
+                                    value=QWEN_MASK_PAINTER_HTML,
+                                    elem_id=QWEN_MASK_PAINTER_HOST_ID,
+                                )
+                                qwen_mask_bg_in = gr.Textbox(
+                                    value="",
+                                    show_label=False,
+                                    container=False,
+                                    interactive=False,
+                                    lines=1,
+                                    max_lines=1,
+                                    elem_classes=["qwen-hidden-bridge"],
+                                )
+                                qwen_mask_data_in = gr.Textbox(
+                                    value="",
+                                    show_label=False,
+                                    container=False,
+                                    interactive=False,
+                                    lines=1,
+                                    max_lines=1,
+                                    elem_classes=["qwen-hidden-bridge"],
+                                )
                                 with gr.Accordion(
                                     "Optional: Fertige binäre Maske hochladen (überschreibt Pinsel)",
                                     open=False,
@@ -4853,26 +4939,37 @@ def build_ui() -> gr.Blocks:
         qwen_image_in.upload(
             fn=load_image_into_mask_editor,
             inputs=[qwen_image_in, qwen_mode_in],
-            outputs=[qwen_editor_in],
+            outputs=[qwen_mask_bg_in],
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[qwen_mask_bg_in, qwen_mode_in],
+            outputs=[],
+            js=QWEN_MASK_SET_BG_JS,
             queue=False,
         )
         qwen_mode_in.change(
             fn=load_image_into_mask_editor,
             inputs=[qwen_image_in, qwen_mode_in],
-            outputs=[qwen_editor_in],
+            outputs=[qwen_mask_bg_in],
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[qwen_mask_bg_in, qwen_mode_in],
+            outputs=[],
+            js=QWEN_MASK_SET_BG_JS,
             queue=False,
         )
         qwen_editor_load_btn.click(
             fn=load_image_into_mask_editor,
             inputs=[qwen_image_in, qwen_mode_in],
-            outputs=[qwen_editor_in],
+            outputs=[qwen_mask_bg_in],
             queue=False,
-        )
-        qwen_editor_fs_btn.click(
+        ).then(
             fn=None,
-            inputs=[],
+            inputs=[qwen_mask_bg_in, qwen_mode_in],
             outputs=[],
-            js=QWEN_EDITOR_FS_TOGGLE_JS,
+            js=QWEN_MASK_SET_BG_JS,
             queue=False,
         )
         qwen_preview_mask_btn.click(
@@ -4889,6 +4986,12 @@ def build_ui() -> gr.Blocks:
             outputs=[qwen_mask_preview_out, progress_html_out, status_out],
         )
         qwen_run_btn.click(
+            fn=None,
+            inputs=[],
+            outputs=[qwen_mask_data_in],
+            js=QWEN_MASK_EXPORT_JS,
+            queue=False,
+        ).then(
             fn=run_qwen_edit,
             inputs=[
                 qwen_unet_in,
@@ -4896,7 +4999,7 @@ def build_ui() -> gr.Blocks:
                 qwen_mode_in,
                 qwen_image_in,
                 qwen_bulk_images_in,
-                qwen_editor_in,
+                qwen_mask_data_in,
                 qwen_mask_override_in,
                 qwen_mask_prompt_in,
                 qwen_mask_index_in,
@@ -5001,7 +5104,7 @@ def build_ui() -> gr.Blocks:
             fn=None,
             inputs=[],
             outputs=[],
-            js=QWEN_EDITOR_FS_INIT_JS,
+            js=QWEN_MASK_PAINTER_INIT_JS,
             queue=False,
         )
         viewer_timer.tick(
