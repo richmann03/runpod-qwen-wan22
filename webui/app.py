@@ -118,7 +118,7 @@ QWEN_NACKTSCANNER_PROMPT = (
     "matching the ambient lighting and shadows of image 1."
 )
 QWEN_BREAST_SAG_PROMPT = (
-    "Reshape the breasts in the masked area to be softer, less firm and hanging lower naturally "
+    "Reshape the breasts to be softer, less firm and hanging lower naturally "
     "with gravity along the torso, with a relaxed downward slope and natural soft contour, "
     "keeping the exact skin tone, lighting, shadows and surrounding body from image 1."
 )
@@ -638,7 +638,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 | **Max-Qualität** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 3.5, CFGNorm 1.0, Omni-LoRA 0.80, `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + vorbelegter Prompt. |
 | **nacktscanner** | Qwen → ⑤ Preset | BF16, 8 Steps, CFG 1.0, Omni + Turbo-LoRA 1.0, `euler`/`simple`, 1280 px, Fotorealismus-Boost an, 2 Varianten + Semi-Sheer-Prompt. |
 | **nacktscanner quality** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 5.0, CFGNorm 1.0, Omni-LoRA 1.0 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Semi-Sheer-Prompt. |
-| **Quality Breast more real sag** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 3.5, CFGNorm 1.0, Omni-LoRA 0.80 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Breast-Reshape-Prompt (ideal im Inpainting-Modus). |
+| **Quality Breast more real sag** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 3.5, CFGNorm 1.0, Omni-LoRA 1.0 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Breast-Reshape-Prompt. |
 | **Nur Maske testen (Vorschau)** | Qwen → ③ Maske (Prompt) | Führt nur Florence-2 + SAM2 + Grow/Blur aus und zeigt die erzeugte Maske rechts als Vorschau, ohne ein Bild zu generieren – ideal zum schnellen Testen des Masken-Prompts. |
 | **Bild in Masken-Editor laden / Maske zurücksetzen** | Qwen → ③ Maske (Manuell) | Lädt das oben hochgeladene Eingabebild verkleinert (max. 1024 px) neu in den Masken-Editor und löscht alle bisherigen Pinselstriche. |
 | **⛶ Vollbildmodus** | Qwen → ③ Maske (Manuell) | Öffnet bzw. schließt den Canvas-Masken-Editor im Vollbildmodus über das gesamte Browserfenster (auch per `Esc` beendbar); Pinsel, Radierer, Zoom (`+`/`−`/Mausrad), Verschieben (`✋`/Rechtsklick/`Leertaste`), Größe, Rückgängig, Maske leeren und gezeichnete Striche bleiben ohne Server-Upload erhalten. |
@@ -1373,13 +1373,13 @@ def apply_qwen_preset(
         unets = scan_qwen_unets()
         bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
         status = (
-            f"Preset aktiv: Quality Breast more real sag (BF16, 26 Steps, CFG 3.5 + CFGNorm 1.0, Denoise {denoise_val:.2f}, Omni LoRA 0.80, "
+            f"Preset aktiv: Quality Breast more real sag (BF16, 26 Steps, CFG 3.5 + CFGNorm 1.0, Denoise {denoise_val:.2f}, Omni LoRA 1.0, "
             "res_multistep/simple, Fotorealismus-Boost aus, Auflösung 1280, 2 Varianten/Bild, Prompt vorbelegt). "
-            "Ideal im Inpainting-Modus."
+            "Für Bulk einfach mehrere Bilder im Bulk-Feld hochladen."
         )
         return (
             gr.Dropdown(choices=choices, value=omni),
-            gr.update(value=0.80),
+            gr.update(value=1.0),
             gr.Dropdown(choices=choices, value="None"),
             gr.update(value=1.0),
             gr.update(value=26),
@@ -4488,7 +4488,7 @@ def build_ui() -> gr.Blocks:
                                 "| **Max-Qualität** | 26 / CFG 3.5 | BF16, Omni 0.80 | res_multistep/simple | 1280 px / 2 Varianten | Auto-Prompt, Realismus aus |\n"
                                 "| **nacktscanner** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus an |\n"
                                 "| **nacktscanner quality** | 26 / CFG 5.0 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus aus |\n"
-                                "| **Quality Breast more real sag** | 26 / CFG 3.5 | BF16, Omni 0.80 | res_multistep/simple | 1280 px / 2 Varianten | Breast-Sag-Prompt, Realismus aus |"
+                                "| **Quality Breast more real sag** | 26 / CFG 3.5 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Breast-Sag-Prompt, Realismus aus |"
                             )
 
                             gr.Markdown("### ⑥ Generieren")
