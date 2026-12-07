@@ -648,7 +648,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 ---
 
 ### Wichtige Regler
-- **Denoising Strength (0.10–1.00):** `1.00` = nativer Qwen-Edit (Standard und Pflicht für Text-zu-Bild). Werte `< 0.99` (z. B. `0.45–0.75`) starten vom latent kodierten Eingabebild und erhalten vorhandene Falten, Konturen und Lichtstimmung stärker. *(Hinweis: Alle 5 Presets setzen Denoise auf `1.00`.)*
+- **Denoising Strength (0.10–1.00):** `1.00` = nativer Qwen-Edit (Standard und Pflicht für Text-zu-Bild). Werte `< 0.99` (z. B. `0.45–0.75`) starten vom latent kodierten Eingabebild und erhalten vorhandene Falten, Konturen und Lichtstimmung stärker. *(Hinweis: Der Regler liegt direkt bei den Presets und bleibt beim Preset-Wechsel erhalten.)*
 - **Mask Blur (0–32 px) & Mask Grow (0–24 px):** Nur im Inpainting. *Mask Grow* erweitert die Maske vorab um N Pixel; *Mask Blur* zeichnet den Rand weich für einen nahtlosen Übergang zum Originalbild.
 - **Steps & CFG:** Mehr Steps = feinere Details, längere Laufzeit (mit 8-Step-Turbo-LoRA immer `8` Steps und `CFG 1.0`). Ab `CFG > 1.0` werden Negativ-Prompt und CFGNorm aktiv.
 - **Seed (-1 = Zufall):** `-1` wählt für jedes Bild einen neuen Zufalls-Seed. Ein fester Wert wiederholt exakt dasselbe Ergebnis zum gezielten Regler-Vergleich.
@@ -1261,8 +1261,14 @@ def compose_qwen_prompt(prompt_text: str, realism_boost: bool) -> str:
 
 def apply_qwen_preset(
     preset: str,
+    current_denoise: float | None = None,
 ) -> tuple[Any, ...]:
     """Apply Turbo, turbonu, nacktscanner, nacktscanner quality, or Max-Quality preset for Qwen-Image-2.1."""
+    denoise_val = (
+        QWEN_DEFAULT_DENOISE
+        if current_denoise is None
+        else max(0.10, min(1.0, float(current_denoise)))
+    )
     choices = scan_non_wan22_loras()
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
     turbo = QWEN_TURBO_LORA if QWEN_TURBO_LORA in choices else "None"
@@ -1271,7 +1277,7 @@ def apply_qwen_preset(
         unets = scan_qwen_unets()
         bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
         status = (
-            "Preset aktiv: turbonu (BF16, 8 Steps, CFG 1.0, Omni 1.0 + 8-Step Turbo 1.0, "
+            f"Preset aktiv: turbonu (BF16, 8 Steps, CFG 1.0, Denoise {denoise_val:.2f}, Omni 1.0 + 8-Step Turbo 1.0, "
             "euler/simple, Fotorealismus-Boost an, Originalgröße, 5 Varianten/Bild, Prompt vorbelegt). "
             "Für Bulk einfach mehrere Bilder im Bulk-Feld hochladen."
         )
@@ -1292,7 +1298,7 @@ def apply_qwen_preset(
             gr.update(value=QWEN_TURBONU_PROMPT),
             gr.update(value="default"),
             gr.update(value=5),
-            gr.update(value=QWEN_DEFAULT_DENOISE),
+            gr.update(),
             gr.update(value=True),
             status,
         )
@@ -1301,7 +1307,7 @@ def apply_qwen_preset(
         unets = scan_qwen_unets()
         bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
         status = (
-            "Preset aktiv: nacktscanner (BF16, 8 Steps, CFG 1.0, Omni 1.0 + 8-Step Turbo 1.0, "
+            f"Preset aktiv: nacktscanner (BF16, 8 Steps, CFG 1.0, Denoise {denoise_val:.2f}, Omni 1.0 + 8-Step Turbo 1.0, "
             "euler/simple, Fotorealismus-Boost an, Auflösung 1280, 2 Varianten/Bild, Prompt vorbelegt). "
             "Für Bulk einfach mehrere Bilder im Bulk-Feld hochladen."
         )
@@ -1322,7 +1328,7 @@ def apply_qwen_preset(
             gr.update(value=QWEN_NACKTSCANNER_PROMPT),
             gr.update(value="default"),
             gr.update(value=2),
-            gr.update(value=QWEN_DEFAULT_DENOISE),
+            gr.update(),
             gr.update(value=True),
             status,
         )
@@ -1331,7 +1337,7 @@ def apply_qwen_preset(
         unets = scan_qwen_unets()
         bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
         status = (
-            "Preset aktiv: nacktscanner quality (BF16, 26 Steps, CFG 5.0 + CFGNorm 1.0, Omni LoRA 1.0, "
+            f"Preset aktiv: nacktscanner quality (BF16, 26 Steps, CFG 5.0 + CFGNorm 1.0, Denoise {denoise_val:.2f}, Omni LoRA 1.0, "
             "res_multistep/simple, Fotorealismus-Boost aus, Auflösung 1280, 2 Varianten/Bild, Prompt vorbelegt). "
             "Für Bulk einfach mehrere Bilder im Bulk-Feld hochladen."
         )
@@ -1352,14 +1358,14 @@ def apply_qwen_preset(
             gr.update(value=QWEN_NACKTSCANNER_PROMPT),
             gr.update(value="default"),
             gr.update(value=2),
-            gr.update(value=QWEN_DEFAULT_DENOISE),
+            gr.update(),
             gr.update(value=False),
             status,
         )
 
     if preset == "turbo":
         status = (
-            "Preset aktiv: Turbo Realismus (8 Steps, CFG 1.0, Omni LoRA 1.0 + 8-Step Turbo LoRA 1.0, "
+            f"Preset aktiv: Turbo Realismus (8 Steps, CFG 1.0, Denoise {denoise_val:.2f}, Omni LoRA 1.0 + 8-Step Turbo LoRA 1.0, "
             "Sampler euler / simple, Fotorealismus-Boost an, Originalgröße)."
         )
         return (
@@ -1379,7 +1385,7 @@ def apply_qwen_preset(
             gr.update(),
             gr.update(),
             gr.update(),
-            gr.update(value=QWEN_DEFAULT_DENOISE),
+            gr.update(),
             gr.update(value=True),
             status,
         )
@@ -1387,7 +1393,7 @@ def apply_qwen_preset(
     unets = scan_qwen_unets()
     bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
     status = (
-        "Preset aktiv: Max-Qualität (BF16, 26 Steps, CFG 3.5 + CFGNorm 1.0, Omni LoRA 0.80, "
+        f"Preset aktiv: Max-Qualität (BF16, 26 Steps, CFG 3.5 + CFGNorm 1.0, Denoise {denoise_val:.2f}, Omni LoRA 0.80, "
         "Sampler res_multistep / simple, Fotorealismus-Boost aus, Auflösung 1280, 2 Varianten/Bild, Prompt vorbelegt)."
     )
     return (
@@ -1407,7 +1413,7 @@ def apply_qwen_preset(
         gr.update(value=QWEN_TURBONU_PROMPT),
         gr.update(value="default"),
         gr.update(value=2),
-        gr.update(value=QWEN_DEFAULT_DENOISE),
+        gr.update(),
         gr.update(value=False),
         status,
     )
@@ -4428,8 +4434,16 @@ def build_ui() -> gr.Blocks:
                             with gr.Row():
                                 qwen_preset_nacktscanner_btn = gr.Button("nacktscanner", variant="secondary")
                                 qwen_preset_nacktscanner_quality_btn = gr.Button("nacktscanner quality", variant="secondary")
+                            qwen_denoise_in = gr.Slider(
+                                label="Denoising Strength",
+                                info="Gilt für alle Presets & Modi (bleibt beim Preset-Wechsel erhalten). 1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent: 0.35–0.65 erhält Falten & Konturen stark; 0.70–0.90 stärkere Änderung.",
+                                minimum=0.10,
+                                maximum=1.0,
+                                step=0.01,
+                                value=QWEN_DEFAULT_DENOISE,
+                            )
                             gr.Markdown(
-                                "ℹ️ **Was machen die Presets?** *(setzen Denoise auf `1.00`, lassen Modus & Maske unverändert)*\n\n"
+                                "ℹ️ **Was machen die Presets?** *(lassen Denoising Strength, Modus & Maske unverändert)*\n\n"
                                 "| Preset | Steps / CFG | Modell / LoRAs | Sampler | Auflösung / Varianten | Prompt & Boost |\n"
                                 "| --- | --- | --- | --- | --- | --- |\n"
                                 "| **Turbo** | 8 / CFG 1.0 | Omni 1.0 + Turbo 1.0 | euler/simple | Original / unverändert | Prompt bleibt, Realismus an |\n"
@@ -4440,14 +4454,6 @@ def build_ui() -> gr.Blocks:
                             )
 
                             gr.Markdown("### ⑥ Generieren")
-                            qwen_denoise_in = gr.Slider(
-                                label="Denoising Strength",
-                                info="1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent: 0.35–0.65 erhält Falten & Konturen stark; 0.70–0.90 stärkere Änderung.",
-                                minimum=0.10,
-                                maximum=1.0,
-                                step=0.01,
-                                value=QWEN_DEFAULT_DENOISE,
-                            )
                             qwen_num_generations_in = gr.Slider(
                                 label="Anzahl Generierungen",
                                 info="Erzeugt N Varianten pro Eingabebild nacheinander (im Bulk-Modus: Bilder × Varianten, VRAM-sicher).",
@@ -5043,28 +5049,28 @@ def build_ui() -> gr.Blocks:
             queue=False,
         )
         qwen_preset_turbo_btn.click(
-            fn=lambda: apply_qwen_preset("turbo"),
-            inputs=[],
+            fn=lambda d: apply_qwen_preset("turbo", d),
+            inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
         )
         qwen_preset_turbonu_btn.click(
-            fn=lambda: apply_qwen_preset("turbonu"),
-            inputs=[],
+            fn=lambda d: apply_qwen_preset("turbonu", d),
+            inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
         )
         qwen_preset_nacktscanner_btn.click(
-            fn=lambda: apply_qwen_preset("nacktscanner"),
-            inputs=[],
+            fn=lambda d: apply_qwen_preset("nacktscanner", d),
+            inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
         )
         qwen_preset_nacktscanner_quality_btn.click(
-            fn=lambda: apply_qwen_preset("nacktscanner_quality"),
-            inputs=[],
+            fn=lambda d: apply_qwen_preset("nacktscanner_quality", d),
+            inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
         )
         qwen_preset_quality_btn.click(
-            fn=lambda: apply_qwen_preset("quality"),
-            inputs=[],
+            fn=lambda d: apply_qwen_preset("quality", d),
+            inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
         )
         qwen_mode_in.change(
