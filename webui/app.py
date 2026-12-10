@@ -122,6 +122,14 @@ QWEN_BREAST_SAG_PROMPT = (
     "with gravity along the torso, with a relaxed downward slope and natural soft contour, "
     "keeping the exact skin tone, lighting, shadows and surrounding body from image 1."
 )
+QWEN_TRANSBIKINI_PROMPT = (
+    "Dress the person in image 1 in a fitted two-piece tranclucent bra and tanga, "
+    "deriving her exact pose, body contours, proportions and the placement and impression lines of the bra/chest contours from image 1. "
+    "Shape the bikini cups and straps naturally around the underlying chest contours and subtle imprint lines visible in image 1, "
+    "with realistic fabric tension and natural skin contact where the straps and edges meet the body. "
+    "Match the exact skin tone, fine pores, ambient lighting, shadows and camera grain of image 1, "
+    "while keeping her face, hair, unmasked body parts and background unchanged."
+)
 
 QWEN_NODE_LOAD_IMAGE = "1"
 QWEN_NODE_UNET_LOADER = "2"
@@ -615,7 +623,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 2. **Bild(er) hochladen:** Eingabebild (`<image1>`) hochladen. Im **Standard**-Modus kann das Feld für reines Text-zu-Bild auch leer bleiben.
 3. **Maske festlegen (nur bei Inpainting):** Entweder per Text-Begriff (**Inpainting per Prompt**) oder per rotem Pinsel (**Manuelles Inpainting**).
 4. **Prompt schreiben:** Beschreibe genau, was geändert werden und was unverändert bleiben soll.
-5. **Preset wählen (optional):** Wähle eines der 6 Schnell-Presets (oder passe Regler selbst an).
+5. **Preset wählen (optional):** Wähle eines der 7 Schnell-Presets (oder passe Regler selbst an).
 6. **Generieren:** Auf **▶ Generieren** klicken – rechts erscheinen Ergebnis, Galerie und Fortschritt.
 
 ---
@@ -639,6 +647,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 | **nacktscanner** | Qwen → ⑤ Preset | BF16, 8 Steps, CFG 1.0, Omni + Turbo-LoRA 1.0, `euler`/`simple`, 1280 px, Fotorealismus-Boost an, 2 Varianten + Semi-Sheer-Prompt. |
 | **nacktscanner quality** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 5.0, CFGNorm 1.0, Omni-LoRA 1.0 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Semi-Sheer-Prompt. |
 | **Quality Breast more real sag** | Qwen → ⑤ Preset | BF16, 26 Steps, CFG 3.5, CFGNorm 1.0, Omni-LoRA 1.0 (ohne Turbo-LoRA), `res_multistep`/`simple`, 1280 px, Fotorealismus-Boost aus, 2 Varianten + Breast-Reshape-Prompt. |
+| **transbikini** | Qwen → ⑤ Preset | BF16, 8 Steps, CFG 1.0, Omni + Turbo-LoRA 1.0, `euler`/`simple`, 1280 px, Fotorealismus-Boost an, 2 Varianten + Translucent-Bikini-Prompt. |
 | **Nur Maske testen (Vorschau)** | Qwen → ③ Maske (Prompt) | Führt nur Florence-2 + SAM2 + Grow/Blur aus und zeigt die erzeugte Maske rechts als Vorschau, ohne ein Bild zu generieren – ideal zum schnellen Testen des Masken-Prompts. |
 | **Bild in Masken-Editor laden / Maske zurücksetzen** | Qwen → ③ Maske (Manuell) | Lädt das oben hochgeladene Eingabebild verkleinert (max. 1024 px) neu in den Masken-Editor und löscht alle bisherigen Pinselstriche. |
 | **⛶ Vollbildmodus** | Qwen → ③ Maske (Manuell) | Öffnet bzw. schließt den Canvas-Masken-Editor im Vollbildmodus über das gesamte Browserfenster (auch per `Esc` beendbar); Pinsel, Radierer, Zoom (`+`/`−`/Mausrad), Verschieben (`✋`/Rechtsklick/`Leertaste`), Größe, Rückgängig, Maske leeren und gezeichnete Striche bleiben ohne Server-Upload erhalten. |
@@ -1269,7 +1278,7 @@ def apply_qwen_preset(
     preset: str,
     current_denoise: float | None = None,
 ) -> tuple[Any, ...]:
-    """Apply Turbo, turbonu, nacktscanner, nacktscanner quality, Quality Breast more real sag, or Max-Quality preset for Qwen-Image-2.1."""
+    """Apply Turbo, turbonu, nacktscanner, nacktscanner quality, Quality Breast more real sag, transbikini, or Max-Quality preset for Qwen-Image-2.1."""
     denoise_val = (
         QWEN_DEFAULT_DENOISE
         if current_denoise is None
@@ -1396,6 +1405,36 @@ def apply_qwen_preset(
             gr.update(value=2),
             gr.update(),
             gr.update(value=False),
+            status,
+        )
+
+    if preset == "transbikini":
+        unets = scan_qwen_unets()
+        bf16_unet = QWEN_UNET_BF16 if QWEN_UNET_BF16 in unets else unets[0]
+        status = (
+            f"Preset aktiv: transbikini (BF16, 8 Steps, CFG 1.0, Denoise {denoise_val:.2f}, Omni 1.0 + 8-Step Turbo 1.0, "
+            "euler/simple, Fotorealismus-Boost an, Auflösung 1280, 2 Varianten/Bild, Prompt vorbelegt). "
+            "Für Bulk einfach mehrere Bilder im Bulk-Feld hochladen."
+        )
+        return (
+            gr.Dropdown(choices=choices, value=omni),
+            gr.update(value=1.0),
+            gr.Dropdown(choices=choices, value=turbo),
+            gr.update(value=1.0),
+            gr.update(value=8),
+            gr.update(value=1.0),
+            gr.update(value="euler"),
+            gr.update(value="simple"),
+            gr.update(value=1.0),
+            gr.update(value=True),
+            gr.update(value=QWEN_REALISM_NEG_DEFAULT),
+            gr.update(value=1280),
+            gr.Dropdown(choices=unets, value=bf16_unet),
+            gr.update(value=QWEN_TRANSBIKINI_PROMPT),
+            gr.update(value="default"),
+            gr.update(value=2),
+            gr.update(),
+            gr.update(value=True),
             status,
         )
 
@@ -4471,6 +4510,8 @@ def build_ui() -> gr.Blocks:
                                 qwen_preset_nacktscanner_btn = gr.Button("nacktscanner", variant="secondary")
                                 qwen_preset_nacktscanner_quality_btn = gr.Button("nacktscanner quality", variant="secondary")
                                 qwen_preset_breast_sag_btn = gr.Button("Quality Breast more real sag", variant="secondary")
+                            with gr.Row():
+                                qwen_preset_transbikini_btn = gr.Button("transbikini", variant="secondary")
                             qwen_denoise_in = gr.Slider(
                                 label="Denoising Strength",
                                 info="Gilt für alle Presets & Modi (bleibt beim Preset-Wechsel erhalten). 1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent: 0.35–0.65 erhält Falten & Konturen stark; 0.70–0.90 stärkere Änderung.",
@@ -4488,7 +4529,8 @@ def build_ui() -> gr.Blocks:
                                 "| **Max-Qualität** | 26 / CFG 3.5 | BF16, Omni 0.80 | res_multistep/simple | 1280 px / 2 Varianten | Auto-Prompt, Realismus aus |\n"
                                 "| **nacktscanner** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus an |\n"
                                 "| **nacktscanner quality** | 26 / CFG 5.0 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus aus |\n"
-                                "| **Quality Breast more real sag** | 26 / CFG 3.5 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Breast-Sag-Prompt, Realismus aus |"
+                                "| **Quality Breast more real sag** | 26 / CFG 3.5 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Breast-Sag-Prompt, Realismus aus |\n"
+                                "| **transbikini** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 px / 2 Varianten | Translucent-Bikini-Prompt, Realismus an |"
                             )
 
                             gr.Markdown("### ⑥ Generieren")
@@ -5108,6 +5150,11 @@ def build_ui() -> gr.Blocks:
         )
         qwen_preset_breast_sag_btn.click(
             fn=lambda d: apply_qwen_preset("quality_breast_more_real_sag", d),
+            inputs=[qwen_denoise_in],
+            outputs=qwen_preset_outputs,
+        )
+        qwen_preset_transbikini_btn.click(
+            fn=lambda d: apply_qwen_preset("transbikini", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
         )
