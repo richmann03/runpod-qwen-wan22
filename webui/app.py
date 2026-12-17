@@ -4695,7 +4695,7 @@ def build_ui() -> gr.Blocks:
                                     label="Videodauer (Sekunden @ 24 FPS, 17k+5 Raster)",
                                     info="Wird automatisch auf das H3-Raster (17k + 5 Frames @ 24 FPS, z. B. 5 s = 124 Frames) gerundet.",
                                     minimum=2.0,
-                                    maximum=10.0,
+                                    maximum=15.0,
                                     step=0.5,
                                     value=5.0,
                                 )

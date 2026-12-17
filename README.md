@@ -123,7 +123,7 @@ Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umscha
 - **Modi in der Web-UI:**
   - **⚡ Turbo (Standard):** `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA), `8 Steps`, `euler / simple`, `CFG 1.0`.
   - **🎬 Qualität (ohne Turbo):** `10Eros_Max_raw_v1.0_ref2va_int8`, `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Deutlich langsamer, aber sauberere Bewegung & besserer nativer Ton.
-- **Auflösung & Dauer:** `480p` oder `720p` mit wählbarem Seitenverhältnis (`Auto`, `16:9`, `9:16`, `1:1`, auf Vielfache von `32` gerundet, max. `768×1344` px); Dauer `2.0–10.0 s` wird automatisch auf das H3-Blockraster (`17k + 5` Frames bei `24 FPS`, z. B. `5 s → 124 Frames`) aufgerundet.
+- **Auflösung & Dauer:** `480p` oder `720p` mit wählbarem Seitenverhältnis (`Auto`, `16:9`, `9:16`, `1:1`, auf Vielfache von `32` gerundet, max. `768×1344` px); Dauer `2.0–15.0 s` wird automatisch auf das H3-Blockraster (`17k + 5` Frames bei `24 FPS`, z. B. `5 s → 124 Frames`) aufgerundet.
 - **Qwen → MiniMax H3 Übergabe:** Button **`Letztes Qwen-Bild → MiniMax H3 übernehmen`** lädt das letzte Qwen-Ergebnis direkt als Startbild, leert VRAM per `/free` und wechselt in den Video-Modus.
 
 ---
