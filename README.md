@@ -119,10 +119,12 @@ Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umscha
   - Im Änderungs-Prompt explizit auf `<image1>` verankern (`keeping the exact same slim body silhouette, exact original natural body proportions, do not enlarge any body parts`) oder den integrierten Inpainting-Modus (`Inpainting per Prompt` oder `Manuelles Inpainting`) nutzen, um den Bereich außerhalb der Maske unverändert zu halten.
 
 ### MiniMax H3 · 10Eros-Max v1.0 (dynamischer Graph gegen `/object_info`)
-- **Node-Kette:** `UNETLoader` → `CLIPLoader (type: "minimax")` + `VAELoader` (Video & Audio) + `LoadImage` (Startbild & optional Endbild) → `MiniMaxH3ImageToVideo` → `BasicGuider` (`CFG = 1.0`, oder `CFGGuider` + `CLIPTextEncode` bei `CFG > 1.0`) → `RandomNoise` / `KSamplerSelect` / `BasicScheduler` → `SamplerCustomAdvanced` → `VAEDecode` + `VAEDecodeAudio` → `CreateVideo (24 FPS)` → `SaveVideo` (`format: "mp4"`, `format.codec: "h264"`).
+- **Node-Kette:** `UNETLoader` → `CLIPLoader (type: "minimax")` + `VAELoader` (Video & optional Audio) + `LoadImage` (Startbild & optional Endbild) → `MiniMaxH3ImageToVideo` → `BasicGuider` (`CFG = 1.0`, oder `CFGGuider` + `CLIPTextEncode` bei `CFG > 1.0`) → `RandomNoise` / `KSamplerSelect` / `BasicScheduler` → `SamplerCustomAdvanced` → `VAEDecode` + optional `VAEDecodeAudio` → `CreateVideo (24 FPS)` → `SaveVideo` (`format: "mp4"`, `format.codec: "h264"`).
 - **Modi in der Web-UI:**
   - **⚡ Turbo (Standard):** `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA), `8 Steps`, `euler / simple`, `CFG 1.0`.
   - **🎬 Qualität (ohne Turbo):** `10Eros_Max_raw_v1.0_ref2va_int8`, `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Deutlich langsamer, aber sauberere Bewegung & besserer nativer Ton.
+- **Audio-Ausschalter (`🔊 Nativen H3-Ton (Audio) generieren`):** Standardmäßig aktiv; deaktiviert wird ein stummes MP4 ohne Tonspur erzeugt (Audio-VAE und `VAEDecodeAudio` werden übersprungen).
+- **✨ Prompt verbessern (KI):** Analysiert Startbild (und optional Endbild) + Stichwort-Prompt lokal mit `huihui-ai/Huihui-Qwen3-VL-4B-Instruct-abliterated` (On-Demand-Download ~8.9 GB beim ersten Klick, anschließend vollständiges VRAM-Cleanup) und erzeugt einen englischen MiniMax-H3-Video- und Audio-Prompt.
 - **Auflösung & Dauer:** `480p` oder `720p` mit wählbarem Seitenverhältnis (`Auto`, `16:9`, `9:16`, `1:1`, auf Vielfache von `32` gerundet, max. `768×1344` px); Dauer `2.0–15.0 s` wird automatisch auf das H3-Blockraster (`17k + 5` Frames bei `24 FPS`, z. B. `5 s → 124 Frames`) aufgerundet.
 - **Qwen → MiniMax H3 Übergabe:** Button **`Letztes Qwen-Bild → MiniMax H3 übernehmen`** lädt das letzte Qwen-Ergebnis direkt als Startbild, leert VRAM per `/free` und wechselt in den Video-Modus.
 
