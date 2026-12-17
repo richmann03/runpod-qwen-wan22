@@ -24,7 +24,9 @@ RUN /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python \
       "gradio>=5.0.0" "requests>=2.32.0" "pillow>=10.0.0" "huggingface_hub>=0.30.0" "hf_xet"
 
 # Layer 3: ComfyUI + custom nodes + requirements
-RUN git clone --depth 1 "https://github.com/comfyanonymous/ComfyUI.git" /opt/ComfyUI && \
+ARG COMFYUI_CACHE_BUST=2026-12-17-h3
+RUN echo "ComfyUI cache bust ${COMFYUI_CACHE_BUST}" && \
+    git clone --depth 1 "https://github.com/comfyanonymous/ComfyUI.git" /opt/ComfyUI && \
     /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python -r /opt/ComfyUI/requirements.txt && \
     git clone --depth 1 "https://github.com/Comfy-Org/ComfyUI-Manager.git" /opt/ComfyUI/custom_nodes/ComfyUI-Manager && \
     /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python -r /opt/ComfyUI/custom_nodes/ComfyUI-Manager/requirements.txt && \
@@ -44,7 +46,6 @@ RUN git clone --depth 1 "https://github.com/comfyanonymous/ComfyUI.git" /opt/Com
 # Layer 4: Application code, validated workflows, and boot scripts
 COPY webui/app.py /opt/app/webui/app.py
 COPY workflows/qwen_21_edit_api.json /opt/app/workflows/qwen_21_edit_api.json
-COPY workflows/wan22_i2v_api.json /opt/app/workflows/wan22_i2v_api.json
 COPY docker/download_models.py /opt/app/download_models.py
 COPY docker/boot.sh /opt/app/boot.sh
 COPY docker/entrypoint.sh /opt/app/entrypoint.sh

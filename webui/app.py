@@ -1,4 +1,4 @@
-"""Gradio WebUI for Qwen-Image-2.1 (Image Edit/T2I) and Wan 2.2 I2V 14B (Image-to-Video) via ComfyUI API."""
+"""Gradio WebUI for Qwen-Image-2.1 (Image Edit/T2I) and MiniMax H3 · 10Eros-Max (Image-to-Video + Audio) via ComfyUI API."""
 
 from __future__ import annotations
 
@@ -42,21 +42,16 @@ QWEN_WORKFLOW_PATH = Path(
         "QWEN_WORKFLOW_PATH", "/workspace/workflows/qwen_21_edit_api.json"
     )
 )
-WAN_WORKFLOW_PATH = Path(
-    os.environ.get(
-        "WAN_WORKFLOW_PATH", "/workspace/workflows/wan22_i2v_api.json"
-    )
-)
 GRADIO_TEMP_DIR = Path(
     os.environ.get("GRADIO_TEMP_DIR", tempfile.gettempdir())
 )
 OUTPUT_DIR = Path(os.environ.get("COMFYUI_OUTPUT_DIR", "/workspace/output"))
 GRADIO_HOST = os.environ.get("GRADIO_HOST", "0.0.0.0")
 GRADIO_PORT = int(os.environ.get("GRADIO_PORT", "7860"))
-GENERATION_TIMEOUT_S = float(os.environ.get("GENERATION_TIMEOUT_S", "1200"))
+GENERATION_TIMEOUT_S = float(os.environ.get("GENERATION_TIMEOUT_S", "2400"))
 
 MODEL_QWEN = "Qwen-Image-2.1 (Bild-Edit / T2I)"
-MODEL_WAN = "Wan 2.2 I2V 14B (Bild → Video)"
+MODEL_H3 = "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
 
 LORA_EXTENSIONS = {".safetensors", ".pt", ".ckpt"}
 OUTPUT_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -619,12 +614,12 @@ QWEN_MASK_PAINTER_HTML = '<div class="qmp-mount"></div>'
 HELP_GUIDE_MD = """## Hilfe & Anleitung
 
 ### Schnellstart (6 Schritte)
-1. **Modell & Modus wählen:** Oben zwischen **Qwen-Image-2.1** (Bilder bearbeiten/erzeugen) und **Wan 2.2 I2V 14B** (Bild → Video) wählen. Bei Qwen darunter den Modus festlegen.
+1. **Modell & Modus wählen:** Oben zwischen **Qwen-Image-2.1** (Bilder bearbeiten/erzeugen) und **MiniMax H3 · 10Eros-Max** (Bild → Video + nativer Ton) wählen. Bei Qwen darunter den Modus festlegen.
 2. **Bild(er) hochladen:** Eingabebild (`<image1>`) hochladen. Im **Standard**-Modus kann das Feld für reines Text-zu-Bild auch leer bleiben.
 3. **Maske festlegen (nur bei Inpainting):** Entweder per Text-Begriff (**Inpainting per Prompt**) oder per rotem Pinsel (**Manuelles Inpainting**).
 4. **Prompt schreiben:** Beschreibe genau, was geändert werden und was unverändert bleiben soll.
-5. **Preset wählen (optional):** Wähle eines der 7 Schnell-Presets (oder passe Regler selbst an).
-6. **Generieren:** Auf **▶ Generieren** klicken – rechts erscheinen Ergebnis, Galerie und Fortschritt.
+5. **Preset / Modus wählen (optional):** Bei Qwen eines der 7 Schnell-Presets wählen; bei MiniMax H3 zwischen **⚡ Turbo** (8 Steps, schnell) und **🎬 Qualität** (20 Steps ohne Turbo, langsamer, besserer Ton) umschalten.
+6. **Generieren:** Auf **▶ Generieren** klicken – rechts erscheinen Ergebnis, Galerie bzw. Video mit Ton und Fortschritt.
 
 ---
 
@@ -632,6 +627,13 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 - **Standard (Vollbild-Edit / T2I):** Bearbeitet das gesamte Bild gemäß Prompt (oder erzeugt ohne Eingabebild ein neues Bild per Text-to-Image). Unterstützt Bulk-Stapelverarbeitung und `<image2>`-Referenzbild.
 - **Inpainting per Prompt (Auto-Maske: Florence-2 + SAM2):** Erkennt das gewünschte Objekt automatisch über einen englischen Begriff (z. B. `clothing`, `shirt`, `dress`) und ändert **nur** diesen Bereich; alles außerhalb der Maske bleibt 100 % vom Original erhalten. Unterstützt ebenfalls den Bulk-Modus.
 - **Manuelles Inpainting (Pinsel / Masken-Upload):** Das oben hochgeladene Bild wird automatisch verkleinert (max. 1024 px) in den leichten Canvas-Masken-Editor geladen. Übermale dort mit **🖌 Pinsel** (Anzeigefarbe Rot, Grün oder Weiß; Größe anpassbar) den gewünschten Bereich oder korrigiere mit **⌫ Radierer**, **↶ Rückgängig** und **✕ Maske leeren**. Zum genauen Arbeiten zoomst du per Mausrad oder **+ / −** (`100%` setzt zurück) bis `1200 %` ins Bild hinein und verschiebst den Ausschnitt per **✋ Verschieben**, Rechts-/Mittelklick-Ziehen oder `Leertaste`+Ziehen. Per **⛶ Vollbildmodus** lässt sich der Editor auf den gesamten Bildschirm vergrößern (`Esc` zum Beenden), wobei Pinselstriche erhalten bleiben. Während des Malens findet kein Upload statt – die Maske wird erst bei **▶ Generieren** einmalig übertragen und automatisch auf das Original in **voller Auflösung** skaliert (oder lade im Accordion eine fertige Schwarz/Weiß-Maske hoch).
+
+---
+
+### MiniMax H3 · 10Eros-Max v1.0 (Video + Stereo-Ton)
+- **⚡ Turbo (Standard):** Nutzt `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA, pixelgenaues Startbild, optional auch Endbild). Standard: `8 Steps`, `euler / simple`, `CFG 1.0`.
+- **🎬 Qualität (ohne Turbo):** Nutzt `10Eros_Max_raw_v1.0_ref2va_int8` ohne Turbo-Verschmelzung. Standard: `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Deutlich langsamer, liefert aber sauberere Bewegung und besseren nativen H3-Ton.
+- **Dauer & Auflösung:** `24 FPS` auf dem H3-Blockraster (`17k + 5` Frames, z. B. `5 s → 124 Frames`), `480p` oder `720p` (Seitenverhältnis wählbar, Vielfache von `32`, max. `768×1344` px).
 
 ---
 
@@ -653,10 +655,9 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 | **⛶ Vollbildmodus** | Qwen → ③ Maske (Manuell) | Öffnet bzw. schließt den Canvas-Masken-Editor im Vollbildmodus über das gesamte Browserfenster (auch per `Esc` beendbar); Pinsel, Radierer, Zoom (`+`/`−`/Mausrad), Verschieben (`✋`/Rechtsklick/`Leertaste`), Größe, Rückgängig, Maske leeren und gezeichnete Striche bleiben ohne Server-Upload erhalten. |
 | **LoRAs aktualisieren** | Qwen → Feineinstellungen | Scannt `/workspace/ComfyUI/models/loras` neu (z. B. nach Upload eigener LoRAs per JupyterLab) ohne Neustart. |
 | **▶ Generieren** | Qwen → ⑥ Generieren | Startet die Qwen-Generierung mit den aktuellen Einstellungen und streamt Fortschritt, Masken-Vorschau (bei Inpainting) und Ergebnisse nach rechts. |
-| **■ Sofort abbrechen** | Qwen / Wan | Sendet denselben Sofort-Abbruch an ComfyUI wie der Stopp-Knopf oben. |
-| **Letztes Qwen-Bild → Wan 2.2 I2V übernehmen** | Rechte Spalte | Übernimmt das zuletzt generierte Qwen-Bild als Startbild für Wan 2.2, leert den Qwen-VRAM (`/free`) und wechselt automatisch in den Video-Modus. |
-| **Wan-LoRAs aktualisieren** | Wan → ④ LoRAs | Scannt `loras/wan22/high/` und `loras/wan22/low/` neu ein. |
-| **▶ Video generieren** | Wan → ⑤ Video generieren | Startet die Wan-2.2-I2V-Videogenerierung (H.264 MP4) für das Startbild. |
+| **■ Sofort abbrechen** | Qwen / MiniMax H3 | Sendet denselben Sofort-Abbruch an ComfyUI wie der Stopp-Knopf oben. |
+| **Letztes Qwen-Bild → MiniMax H3 übernehmen** | Rechte Spalte | Übernimmt das zuletzt generierte Qwen-Bild als Startbild für MiniMax H3, leert den Qwen-VRAM (`/free`) und wechselt automatisch in den Video-Modus. |
+| **▶ Video + Ton generieren** | MiniMax H3 → ⑤ | Startet die MiniMax-H3-Videogenerierung (H.264 MP4 + Stereo-Audio) für das Startbild. |
 | **Jetzt aktualisieren** | Tab Output-Viewer | Liest `/workspace/output` sofort neu ein (unabhängig vom 5-Sekunden-Timer). |
 | **Angezeigte Bilder als ZIP packen** | Tab Output-Viewer | Packt alle aktuell angezeigten Bilder aus der Output-Galerie verlustfrei in eine herunterladbare ZIP-Datei. |
 
@@ -665,8 +666,8 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 ### Wichtige Regler
 - **Denoising Strength (0.10–1.00):** `1.00` = nativer Qwen-Edit (Standard und Pflicht für Text-zu-Bild). Werte `< 0.99` (z. B. `0.45–0.75`) starten vom latent kodierten Eingabebild und erhalten vorhandene Falten, Konturen und Lichtstimmung stärker. *(Hinweis: Der Regler liegt direkt bei den Presets und bleibt beim Preset-Wechsel erhalten.)*
 - **Mask Blur (0–32 px) & Mask Grow (0–24 px):** Nur im Inpainting. *Mask Grow* erweitert die Maske vorab um N Pixel; *Mask Blur* zeichnet den Rand weich für einen nahtlosen Übergang zum Originalbild.
-- **Steps & CFG:** Mehr Steps = feinere Details, längere Laufzeit (mit 8-Step-Turbo-LoRA immer `8` Steps und `CFG 1.0`). Ab `CFG > 1.0` werden Negativ-Prompt und CFGNorm aktiv.
-- **Seed (-1 = Zufall):** `-1` wählt für jedes Bild einen neuen Zufalls-Seed. Ein fester Wert wiederholt exakt dasselbe Ergebnis zum gezielten Regler-Vergleich.
+- **Steps & CFG:** Mehr Steps = feinere Details, längere Laufzeit (mit 8-Step-Turbo-LoRA immer `8` Steps und `CFG 1.0`). Ab `CFG > 1.0` werden Negativ-Prompt und CFGNorm (bzw. CFGGuider bei H3) aktiv.
+- **Seed (-1 = Zufall):** `-1` wählt für jedes Bild/Video einen neuen Zufalls-Seed. Ein fester Wert wiederholt exakt dasselbe Ergebnis zum gezielten Regler-Vergleich.
 - **Anzahl Generierungen (1–8):** Erzeugt N Varianten nacheinander (VRAM-sicher).
 - **Ziel-Auflösung (0 = Original):** `0` behält die volle Originalgröße; `1024` oder `1280` ist bei großen Fotos deutlich schneller und spart VRAM.
 - **Fotorealismus-Boost:** Ergänzt natürliche Hautporen-/Filmgrain-Begriffe im Prompt und aktiviert den Anti-Plastik-Negativ-Prompt (ab `CFG > 1.0`).
@@ -695,133 +696,101 @@ QWEN_NODE_SAM2_LOADER = "33"
 QWEN_NODE_SAM2_SEG = "34"
 QWEN_NODE_MASK_PREVIEW = "35"
 
-# --- Wan 2.2 I2V 14B constants ---
-WAN_MODE_LIGHTNING = "Lightning 4-Step (schnell, ~60–90 s, CFG 1.0)"
-WAN_MODE_QUALITY = "Qualität 20-Step (ohne Lightning-LoRA, CFG 3.5, ~6–8 Min)"
-WAN_LORA_LIGHTNING_HIGH = "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors"
-WAN_LORA_LIGHTNING_LOW = "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"
-WAN_DEFAULT_LIGHTNING_LOW_STRENGTH = 0.6
-WAN_FPS = 16
-WAN_DEFAULT_SHIFT = 5.0
-WAN_PREFIX = "wan22/"
-WAN_HIGH_PREFIX = "wan22/high/"
-WAN_LOW_PREFIX = "wan22/low/"
+# --- MiniMax H3 · 10Eros-Max v1.0 constants ---
+H3_MODEL_TURBO = "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors"
+H3_MODEL_QUALITY = "10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
+H3_DEFAULT_TEXT_ENCODER = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+H3_DEFAULT_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
+H3_DEFAULT_AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
 
-WAN_LORA_ANATOMY_HIGH = "wan22/high/DR34ML4Y_I2V_14B_HIGH_V2.safetensors"
-WAN_LORA_ANATOMY_LOW = "wan22/low/DR34ML4Y_I2V_14B_LOW_V2.safetensors"
-WAN_LORA_PHYSICS_HIGH = "wan22/high/BounceHighWan2_2.safetensors"
-WAN_LORA_DETAIL_LOW = "wan22/low/Wan2.2-I2V-Low-MysticXXX.safetensors"
-WAN_LORA_SKIN_LOW = "wan22/low/W25_Realistic_I2V_LOW_v2.safetensors"
+H3_VARIANT_TURBO = "⚡ Turbo (10Eros-Max v1.0 Hybrid · 8 Steps · schnell)"
+H3_VARIANT_QUALITY = "🎬 Qualität (10Eros-Max v1.0 raw · ohne Turbo · 20 Steps · langsamer, besserer Ton)"
 
-WAN_LORA_METADATA: dict[str, dict[str, Any]] = {
-    WAN_LORA_ANATOMY_HIGH: {
-        "role": "Anatomie-Allrounder (HIGH)",
-        "triggers": ["m15510n4ry", "bl0wj0b", "c0wg1rl", "d0gg1e", "d0ubl3_bj"],
-    },
-    WAN_LORA_ANATOMY_LOW: {
-        "role": "Anatomie-Allrounder (LOW)",
-        "triggers": ["m15510n4ry", "bl0wj0b", "d0gg1e", "c0wg1rl", "d0ubl3_bj"],
-    },
-    WAN_LORA_PHYSICS_HIGH: {
-        "role": "Körperphysik / Bewegung (HIGH)",
-        "triggers": ["her breasts are bouncing"],
-    },
-    WAN_LORA_DETAIL_LOW: {
-        "role": "Feindetails & NSFW-Schärfe (LOW)",
-        "triggers": [],
-    },
-    WAN_LORA_SKIN_LOW: {
-        "role": "Hauttextur & Realismus (LOW)",
-        "triggers": [],
-    },
-}
+H3_TURBO_STEPS = 8
+H3_TURBO_SAMPLER = "euler"
+H3_TURBO_SCHEDULER = "simple"
 
-WAN_PRESET_PUR = "Pur (keine Extra-LoRAs)"
-WAN_PRESET_REALISM = "Realismus & Anatomie (Empfohlen)"
-WAN_PRESET_PHYSICS = "Anatomie + Physik"
-WAN_PRESET_CHOICES = [
-    WAN_PRESET_PUR,
-    WAN_PRESET_REALISM,
-    WAN_PRESET_PHYSICS,
-]
-WAN_PRESETS: dict[str, dict[str, Any]] = {
-    WAN_PRESET_PUR: {
-        "high": [("None", 0.0), ("None", 0.0), ("None", 0.0)],
-        "low": [("None", 0.0), ("None", 0.0), ("None", 0.0)],
-        "lightning_low_strength": 0.6,
-    },
-    WAN_PRESET_REALISM: {
-        "high": [(WAN_LORA_ANATOMY_HIGH, 0.7), ("None", 0.0), ("None", 0.0)],
-        "low": [(WAN_LORA_ANATOMY_LOW, 0.5), (WAN_LORA_SKIN_LOW, 0.35), ("None", 0.0)],
-        "lightning_low_strength": 0.6,
-    },
-    WAN_PRESET_PHYSICS: {
-        "high": [(WAN_LORA_ANATOMY_HIGH, 0.65), (WAN_LORA_PHYSICS_HIGH, 0.55), ("None", 0.0)],
-        "low": [(WAN_LORA_ANATOMY_LOW, 0.5), (WAN_LORA_SKIN_LOW, 0.3), ("None", 0.0)],
-        "lightning_low_strength": 0.6,
-    },
-}
+H3_QUALITY_STEPS = 20
+H3_QUALITY_SAMPLER = "res_multistep"
+H3_QUALITY_SCHEDULER = "simple"
 
-WAN_DEFAULT_NEG = (
-    "overexposed, static, blurred details, subtitles, worst quality, low quality, "
-    "JPEG artifacts, ugly, deformed hands, fused fingers, motionless picture, "
-    "messy background, distorted anatomy, oversized anatomy, exaggerated proportions, "
-    "inflated body parts, disproportionate, plastic skin, waxy"
-)
-WAN_RES_AUTO_480P = "Auto 480p (schnell, Seitenverhältnis erhalten)"
-WAN_RES_AUTO_720P = "Auto 720p (scharf, Seitenverhältnis erhalten)"
-WAN_RES_SQUARE = "640 × 640 (Quadrat)"
-WAN_RES_PORTRAIT = "480 × 832 (Hochformat 9:16)"
-WAN_RES_LANDSCAPE = "832 × 480 (Querformat 16:9)"
-WAN_RES_CHOICES = [
-    WAN_RES_AUTO_480P,
-    WAN_RES_AUTO_720P,
-    WAN_RES_SQUARE,
-    WAN_RES_PORTRAIT,
-    WAN_RES_LANDSCAPE,
+H3_DEFAULT_CFG = 1.0
+H3_FPS = 24
+H3_CANVAS_MULTIPLE = 32
+H3_MAX_PIXELS = 768 * 1344
+
+H3_SAMPLER_CHOICES = ["euler", "lcm", "res_multistep", "er_sde"]
+H3_SCHEDULER_CHOICES = ["simple", "sgm_uniform", "beta"]
+
+H3_RES_480P = "480p (schnell, ~0.4 MP)"
+H3_RES_720P = "720p (scharf, langsam)"
+H3_RES_CHOICES = [H3_RES_480P, H3_RES_720P]
+
+H3_ASPECT_AUTO = "Auto (wie Startbild)"
+H3_ASPECT_16_9 = "16:9"
+H3_ASPECT_9_16 = "9:16"
+H3_ASPECT_1_1 = "1:1"
+H3_ASPECT_CHOICES = [
+    H3_ASPECT_AUTO,
+    H3_ASPECT_16_9,
+    H3_ASPECT_9_16,
+    H3_ASPECT_1_1,
 ]
 
-WAN_NODE_LOAD_IMAGE = "1"
-WAN_NODE_UNET_HIGH = "2"
-WAN_NODE_UNET_LOW = "3"
-WAN_NODE_CLIP = "4"
-WAN_NODE_VAE = "5"
-WAN_NODE_LORA_HIGH = "6"
-WAN_NODE_LORA_LOW = "7"
-WAN_NODE_SHIFT_HIGH = "8"
-WAN_NODE_SHIFT_LOW = "9"
-WAN_NODE_POS_PROMPT = "10"
-WAN_NODE_NEG_PROMPT = "11"
-WAN_NODE_I2V = "12"
-WAN_NODE_KSAMPLER_HIGH = "13"
-WAN_NODE_KSAMPLER_LOW = "14"
-WAN_NODE_VAE_DECODE = "15"
-WAN_NODE_CREATE_VIDEO = "16"
-WAN_NODE_SAVE_VIDEO = "17"
-WAN_NODE_POWER_LORA_HIGH = "18"
-WAN_NODE_POWER_LORA_LOW = "19"
+H3_NODE_UNET = "1"
+H3_NODE_CLIP = "2"
+H3_NODE_VIDEO_VAE = "3"
+H3_NODE_AUDIO_VAE = "4"
+H3_NODE_FIRST_FRAME = "5"
+H3_NODE_LAST_FRAME = "6"
+H3_NODE_I2V = "7"
+H3_NODE_NEG_PROMPT = "8"
+H3_NODE_GUIDER = "9"
+H3_NODE_NOISE = "10"
+H3_NODE_SAMPLER_SELECT = "11"
+H3_NODE_SCHEDULER = "12"
+H3_NODE_SAMPLER = "13"
+H3_NODE_VAE_DECODE = "14"
+H3_NODE_VAE_DECODE_AUDIO = "15"
+H3_NODE_CREATE_VIDEO = "16"
+H3_NODE_SAVE_VIDEO = "17"
 
-WAN_REQUIRED_NODE_IDS = (
-    WAN_NODE_LOAD_IMAGE,
-    WAN_NODE_UNET_HIGH,
-    WAN_NODE_UNET_LOW,
-    WAN_NODE_CLIP,
-    WAN_NODE_VAE,
-    WAN_NODE_LORA_HIGH,
-    WAN_NODE_LORA_LOW,
-    WAN_NODE_SHIFT_HIGH,
-    WAN_NODE_SHIFT_LOW,
-    WAN_NODE_POS_PROMPT,
-    WAN_NODE_NEG_PROMPT,
-    WAN_NODE_I2V,
-    WAN_NODE_KSAMPLER_HIGH,
-    WAN_NODE_KSAMPLER_LOW,
-    WAN_NODE_VAE_DECODE,
-    WAN_NODE_CREATE_VIDEO,
-    WAN_NODE_SAVE_VIDEO,
-    WAN_NODE_POWER_LORA_HIGH,
-    WAN_NODE_POWER_LORA_LOW,
+H3_REQUIRED_NODES = (
+    "UNETLoader",
+    "CLIPLoader",
+    "VAELoader",
+    "LoadImage",
+    "MiniMaxH3ImageToVideo",
+    "BasicGuider",
+    "RandomNoise",
+    "KSamplerSelect",
+    "BasicScheduler",
+    "SamplerCustomAdvanced",
+    "VAEDecode",
+    "VAEDecodeAudio",
+    "CreateVideo",
+    "SaveVideo",
 )
+
+_H3_NODE_LABELS: dict[str, str] = {
+    H3_NODE_UNET: "10Eros-Max Modell laden",
+    H3_NODE_CLIP: "Qwen3-VL-32B Text-Encoder laden",
+    H3_NODE_VIDEO_VAE: "H3 Video-VAE laden",
+    H3_NODE_AUDIO_VAE: "H3 Audio-VAE laden",
+    H3_NODE_FIRST_FRAME: "Startbild laden",
+    H3_NODE_LAST_FRAME: "Endbild laden",
+    H3_NODE_I2V: "MiniMax H3 Conditioning & Latent",
+    H3_NODE_NEG_PROMPT: "Negativ-Prompt enkodieren",
+    H3_NODE_GUIDER: "Guider vorbereiten",
+    H3_NODE_NOISE: "Noise-Seed setzen",
+    H3_NODE_SAMPLER_SELECT: "Sampler wählen",
+    H3_NODE_SCHEDULER: "Scheduler berechnen",
+    H3_NODE_SAMPLER: "Sampling (MiniMax H3)",
+    H3_NODE_VAE_DECODE: "Video-VAE Decode",
+    H3_NODE_VAE_DECODE_AUDIO: "Audio-VAE Decode",
+    H3_NODE_CREATE_VIDEO: "Video + Stereo-Ton muxen",
+    H3_NODE_SAVE_VIDEO: "MP4-Export (H.264 + Ton)",
+}
 
 _CANCEL_LOCK = threading.Lock()
 _CANCEL_EVENTS: dict[str, threading.Event] = {}
@@ -936,8 +905,8 @@ def _ensure_backend_vram_ready(backend_name: str) -> None:
 
 
 def _model_family(model_choice: str) -> str:
-    """Map UI profile selection to its underlying ComfyUI model family ('qwen' or 'wan')."""
-    return "wan" if model_choice == MODEL_WAN else "qwen"
+    """Map UI profile selection to its underlying ComfyUI model family ('qwen' or 'h3')."""
+    return "h3" if model_choice == MODEL_H3 else "qwen"
 
 
 def on_model_change(
@@ -945,9 +914,9 @@ def on_model_change(
     prev_model: str | None = None,
     qwen_mode: str = QWEN_MODE_STANDARD,
 ) -> tuple[Any, Any, Any, Any, Any, Any, Any, str, str]:
-    """Switch visible UI panels between Qwen-Image-2.1 and Wan 2.2 I2V with smart VRAM free."""
-    is_wan = selected_model == MODEL_WAN
-    show_mask_preview = (not is_wan) and (qwen_mode != QWEN_MODE_STANDARD)
+    """Switch visible UI panels between Qwen-Image-2.1 and MiniMax H3 with smart VRAM free."""
+    is_h3 = selected_model == MODEL_H3
+    show_mask_preview = (not is_h3) and (qwen_mode != QWEN_MODE_STANDARD)
 
     prev_family = _model_family(prev_model or MODEL_QWEN)
     next_family = _model_family(selected_model)
@@ -960,13 +929,13 @@ def on_model_change(
         status = f"Aktives Modell: {selected_model}"
 
     return (
-        gr.update(visible=not is_wan),
-        gr.update(visible=is_wan),
-        gr.update(visible=not is_wan),
-        gr.update(visible=not is_wan),
+        gr.update(visible=not is_h3),
+        gr.update(visible=is_h3),
+        gr.update(visible=not is_h3),
+        gr.update(visible=not is_h3),
         gr.update(visible=show_mask_preview),
-        gr.update(visible=not is_wan),
-        gr.update(visible=is_wan),
+        gr.update(visible=not is_h3),
+        gr.update(visible=is_h3),
         selected_model,
         status,
     )
@@ -987,10 +956,10 @@ def on_qwen_mode_change(mode: str) -> tuple[Any, Any, Any, Any, Any, Any]:
     )
 
 
-def send_qwen_image_to_wan(
+def send_qwen_image_to_video(
     last_qwen_img: Image.Image | None,
 ) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
-    """Transfer the last generated Qwen image to Wan 2.2 I2V start image and switch mode."""
+    """Transfer the last generated Qwen image to MiniMax H3 start image and switch mode."""
     if last_qwen_img is None:
         return (
             gr.update(),
@@ -1006,10 +975,10 @@ def send_qwen_image_to_wan(
             "Kein Qwen-Bild vorhanden – bitte zuerst ein Bild mit Qwen-Image-2.1 generieren.",
         )
     ok, free_msg = free_comfyui_vram()
-    prefix = "Bild übernommen → Wan 2.2 I2V" if ok else "Bild übernommen (VRAM-Warnung)"
-    status = f"{prefix}\n{free_msg}\nJetzt Bewegungs-Prompt eingeben und 'Video generieren' klicken."
+    prefix = "Bild übernommen → MiniMax H3" if ok else "Bild übernommen (VRAM-Warnung)"
+    status = f"{prefix}\n{free_msg}\nJetzt Video- & Audio-Prompt eingeben und 'Video + Ton generieren' klicken."
     return (
-        gr.update(value=MODEL_WAN),
+        gr.update(value=MODEL_H3),
         gr.update(value=last_qwen_img.convert("RGB")),
         gr.update(visible=False),
         gr.update(visible=True),
@@ -1018,7 +987,7 @@ def send_qwen_image_to_wan(
         gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=True),
-        MODEL_WAN,
+        MODEL_H3,
         status,
     )
 
@@ -1045,19 +1014,9 @@ def scan_loras(
     return items + sorted(found)
 
 
-def scan_non_wan22_loras(loras_dir: Path = LORAS_DIR) -> list[str]:
-    """Return LoRAs for FLUX.1-Fill / Qwen-Image-2.1 with wan22/ completely hidden."""
-    return scan_loras(loras_dir, exclude_prefixes=(WAN_PREFIX,))
-
-
-def scan_wan22_high_loras(loras_dir: Path = LORAS_DIR) -> list[str]:
-    """Return Wan 2.2 High-Noise LoRAs strictly filtered to wan22/high/."""
-    return scan_loras(loras_dir, include_prefix=WAN_HIGH_PREFIX)
-
-
-def scan_wan22_low_loras(loras_dir: Path = LORAS_DIR) -> list[str]:
-    """Return Wan 2.2 Low-Noise LoRAs strictly filtered to wan22/low/."""
-    return scan_loras(loras_dir, include_prefix=WAN_LOW_PREFIX)
+def scan_qwen_loras(loras_dir: Path = LORAS_DIR) -> list[str]:
+    """Return available LoRAs for Qwen-Image-2.1."""
+    return scan_loras(loras_dir)
 
 
 def normalize_loras(loras: list[tuple[str, float]]) -> list[tuple[str, float]]:
@@ -1072,8 +1031,8 @@ def normalize_loras(loras: list[tuple[str, float]]) -> list[tuple[str, float]]:
 def refresh_qwen_loras(
     cur1: str = "None", cur2: str = "None"
 ) -> tuple[gr.Dropdown, gr.Dropdown]:
-    """Refresh Qwen LoRA dropdown choices from disk while hiding wan22/ and preserving valid selections."""
-    choices = scan_non_wan22_loras()
+    """Refresh Qwen LoRA dropdown choices from disk while preserving valid selections."""
+    choices = scan_qwen_loras()
     val1 = (
         cur1
         if cur1 in choices
@@ -1083,153 +1042,6 @@ def refresh_qwen_loras(
     return (
         gr.Dropdown(choices=choices, value=val1),
         gr.Dropdown(choices=choices, value=val2),
-    )
-
-
-def refresh_wan_loras(
-    h1: str = "None",
-    h2: str = "None",
-    h3: str = "None",
-    l1: str = "None",
-    l2: str = "None",
-    l3: str = "None",
-) -> tuple[gr.Dropdown, gr.Dropdown, gr.Dropdown, gr.Dropdown, gr.Dropdown, gr.Dropdown]:
-    """Refresh the 3 High-Noise and 3 Low-Noise Wan 2.2 LoRA dropdowns from disk."""
-    high_choices = scan_wan22_high_loras()
-    low_choices = scan_wan22_low_loras()
-    return (
-        gr.Dropdown(choices=high_choices, value=h1 if h1 in high_choices else "None"),
-        gr.Dropdown(choices=high_choices, value=h2 if h2 in high_choices else "None"),
-        gr.Dropdown(choices=high_choices, value=h3 if h3 in high_choices else "None"),
-        gr.Dropdown(choices=low_choices, value=l1 if l1 in low_choices else "None"),
-        gr.Dropdown(choices=low_choices, value=l2 if l2 in low_choices else "None"),
-        gr.Dropdown(choices=low_choices, value=l3 if l3 in low_choices else "None"),
-    )
-
-
-def format_wan_trigger_info(
-    h1: str,
-    hs1: float,
-    h2: str,
-    hs2: float,
-    h3: str,
-    hs3: float,
-    l1: str,
-    ls1: float,
-    l2: str,
-    ls2: float,
-    l3: str,
-    ls3: float,
-) -> str:
-    """Format live trigger words and High/Low strength sums for the selected Wan 2.2 LoRAs."""
-    high_active = normalize_loras([(h1, hs1), (h2, hs2), (h3, hs3)])
-    low_active = normalize_loras([(l1, ls1), (l2, ls2), (l3, ls3)])
-
-    sum_high = sum(s for _, s in high_active)
-    sum_low = sum(s for _, s in low_active)
-    high_warn = " (über 1.30!)" if sum_high > 1.301 else ""
-    low_warn = " (über 1.00!)" if sum_low > 1.001 else ""
-
-    lines = [
-        f"**Aktives LoRA-Budget:** High-Summe `{sum_high:.2f}` / `≤ 1.30`{high_warn} | "
-        f"Low-Summe `{sum_low:.2f}` / `≤ 1.00`{low_warn}"
-    ]
-
-    active_all = high_active + low_active
-    if not active_all:
-        lines.append("**Triggerwörter:** Keine Extra-LoRAs aktiv (reines Basismodell + Speed-LoRA).")
-        return "\n\n".join(lines)
-
-    seen_triggers: set[str] = set()
-    trigger_entries: list[str] = []
-    no_trigger_names: list[str] = []
-
-    for rel_path, strength in active_all:
-        meta = WAN_LORA_METADATA.get(rel_path, {})
-        short_name = Path(rel_path).name
-        triggers = meta.get("triggers", [])
-        if triggers:
-            fresh = [t for t in triggers if t not in seen_triggers]
-            seen_triggers.update(fresh)
-            words = ", ".join(f"`{t}`" for t in triggers)
-            trigger_entries.append(f"- **{short_name}** ({strength:.2f}): {words}")
-        else:
-            no_trigger_names.append(f"`{short_name}` ({strength:.2f})")
-
-    if trigger_entries:
-        lines.append("**Triggerwörter (Civitai `trainedWords`):**\n" + "\n".join(trigger_entries))
-    else:
-        lines.append("**Triggerwörter:** Gewählte LoRAs benötigen keine speziellen Triggerwörter.")
-
-    if no_trigger_names:
-        lines.append(
-            "**Ohne Pflicht-Trigger aktiv:** " + ", ".join(no_trigger_names)
-        )
-    return "\n\n".join(lines)
-
-
-def _resolve_wan_preset_slots(
-    preset_name: str,
-    high_choices: list[str],
-    low_choices: list[str],
-) -> tuple[list[tuple[str, float]], list[tuple[str, float]], float]:
-    """Resolve preset High/Low slot tuples against LoRA files actually present on disk."""
-    cfg = WAN_PRESETS.get(preset_name, WAN_PRESETS[WAN_PRESET_PUR])
-    high_slots = [
-        (name if name in high_choices else "None", float(strength) if name in high_choices else 0.0)
-        for name, strength in cfg["high"]
-    ]
-    low_slots = [
-        (name if name in low_choices else "None", float(strength) if name in low_choices else 0.0)
-        for name, strength in cfg["low"]
-    ]
-    return high_slots, low_slots, float(cfg["lightning_low_strength"])
-
-
-def apply_wan_preset(
-    preset_name: str,
-) -> tuple[Any, ...]:
-    """Prefill Wan 2.2 High/Low LoRA slots, Low-Speed strength, and Trigger info from a preset."""
-    high_choices = scan_wan22_high_loras()
-    low_choices = scan_wan22_low_loras()
-    high_slots, low_slots, lightning_low = _resolve_wan_preset_slots(
-        preset_name, high_choices, low_choices
-    )
-
-    trigger_md = format_wan_trigger_info(
-        high_slots[0][0],
-        high_slots[0][1],
-        high_slots[1][0],
-        high_slots[1][1],
-        high_slots[2][0],
-        high_slots[2][1],
-        low_slots[0][0],
-        low_slots[0][1],
-        low_slots[1][0],
-        low_slots[1][1],
-        low_slots[2][0],
-        low_slots[2][1],
-    )
-    status = (
-        f"Wan-2.2-Preset aktiv: {preset_name} | "
-        f"Low-Speed-LoRA: {lightning_low:.2f}"
-    )
-    return (
-        gr.Dropdown(choices=high_choices, value=high_slots[0][0]),
-        gr.update(value=high_slots[0][1]),
-        gr.Dropdown(choices=high_choices, value=high_slots[1][0]),
-        gr.update(value=high_slots[1][1]),
-        gr.Dropdown(choices=high_choices, value=high_slots[2][0]),
-        gr.update(value=high_slots[2][1]),
-        gr.Dropdown(choices=low_choices, value=low_slots[0][0]),
-        gr.update(value=low_slots[0][1]),
-        gr.Dropdown(choices=low_choices, value=low_slots[1][0]),
-        gr.update(value=low_slots[1][1]),
-        gr.Dropdown(choices=low_choices, value=low_slots[2][0]),
-        gr.update(value=low_slots[2][1]),
-        gr.update(value=lightning_low),
-        gr.update(value=trigger_md),
-        status,
     )
 
 
@@ -1284,7 +1096,7 @@ def apply_qwen_preset(
         if current_denoise is None
         else max(0.10, min(1.0, float(current_denoise)))
     )
-    choices = scan_non_wan22_loras()
+    choices = scan_qwen_loras()
     omni = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in choices else "None"
     turbo = QWEN_TURBO_LORA if QWEN_TURBO_LORA in choices else "None"
 
@@ -1498,7 +1310,7 @@ def _resolve_qwen_turbo_params(
     turbo_enabled: bool,
 ) -> tuple[list[str], str, float, int, float, str, str]:
     """Resolve Qwen 8-Step Turbo vs. 35-Step Quality parameters without touching prompt, denoise, or LoRA 1."""
-    choices = scan_non_wan22_loras()
+    choices = scan_qwen_loras()
     if turbo_enabled:
         turbo_lora = QWEN_TURBO_LORA if QWEN_TURBO_LORA in choices else "None"
         turbo_strength = 1.0 if turbo_lora != "None" else 0.0
@@ -1554,31 +1366,92 @@ def toggle_qwen_turbo(turbo_enabled: bool) -> tuple[Any, ...]:
     )
 
 
-def compute_wan_dimensions(
-    image: Image.Image, resolution_preset: str
+def h3_align_frame_count(duration_s: float, fps: int = H3_FPS) -> int:
+    """Snap duration (seconds @ 24fps) up to MiniMax H3's 17k+5 frame grid."""
+    n = max(5, round(float(duration_s) * fps))
+    while n % 17 != 5:
+        n += 1
+    return int(n)
+
+
+def compute_h3_dimensions(
+    image: Image.Image | None,
+    resolution_preset: str,
+    aspect_preset: str,
 ) -> tuple[int, int]:
-    """Compute Wan 2.2 I2V (width, height) divisible by 16 while preserving aspect ratio."""
-    if resolution_preset == WAN_RES_SQUARE:
-        return 640, 640
-    if resolution_preset == WAN_RES_PORTRAIT:
-        return 480, 832
-    if resolution_preset == WAN_RES_LANDSCAPE:
-        return 832, 480
+    """Compute (width, height) divisible by 32 within MiniMax H3 canvas limits."""
+    if aspect_preset == H3_ASPECT_9_16:
+        ratio = 9.0 / 16.0
+    elif aspect_preset == H3_ASPECT_1_1:
+        ratio = 1.0
+    elif aspect_preset == H3_ASPECT_16_9:
+        ratio = 16.0 / 9.0
+    elif image is not None and image.size[0] > 0 and image.size[1] > 0:
+        ratio = image.size[0] / image.size[1]
+    else:
+        ratio = 16.0 / 9.0
 
-    target_area = 1280 * 720 if resolution_preset == WAN_RES_AUTO_720P else 832 * 480
-    src_w, src_h = image.size
-    ratio = max(0.25, min(4.0, src_w / max(1, src_h)))
-    raw_w = math.sqrt(target_area * ratio)
-    raw_h = math.sqrt(target_area / ratio)
-    width = max(256, min(1280, round(raw_w / 16) * 16))
-    height = max(256, min(1280, round(raw_h / 16) * 16))
-    return int(width), int(height)
+    short_edge = 720 if resolution_preset == H3_RES_720P else 480
+    if ratio >= 1.0:
+        w, h = short_edge * ratio, float(short_edge)
+    else:
+        w, h = float(short_edge), short_edge / ratio
+
+    if w * h > H3_MAX_PIXELS:
+        scale = math.sqrt(H3_MAX_PIXELS / (w * h))
+        w *= scale
+        h *= scale
+
+    def _round_mult(val: float) -> int:
+        rounded = int(round(val / H3_CANVAS_MULTIPLE) * H3_CANVAS_MULTIPLE)
+        return max(256, min(1344, rounded))
+
+    return _round_mult(w), _round_mult(h)
 
 
-def compute_wan_frame_count(duration_s: float, fps: int = WAN_FPS) -> int:
-    """Convert video duration in seconds to a valid Wan length (4*k + 1)."""
-    raw = max(17, int(round(float(duration_s) * fps)) + 1)
-    return ((raw - 1 + 2) // 4) * 4 + 1
+def _h3_node_inputs(schema: dict[str, Any]) -> dict[str, Any]:
+    """Return merged required+optional input specs for an /object_info node schema."""
+    inp = schema.get("input", {})
+    merged: dict[str, Any] = {}
+    for bucket in ("required", "optional"):
+        block = inp.get(bucket)
+        if isinstance(block, dict):
+            merged.update(block)
+    return merged
+
+
+def _h3_pick(options: list[Any], preferred: str, keywords: tuple[str, ...]) -> str:
+    """Pick preferred option or best keyword match from ComfyUI combo options."""
+    str_opts = [str(o) for o in options]
+    if preferred in str_opts:
+        return preferred
+    for opt in str_opts:
+        low = opt.lower()
+        if all(k in low for k in keywords):
+            return opt
+    for opt in str_opts:
+        low = opt.lower()
+        if any(k in low for k in keywords):
+            return opt
+    return str_opts[0] if str_opts else preferred
+
+
+def _h3_dynamic_combo_subinputs(spec: Any, selected_key: str) -> dict[str, Any]:
+    """Return merged required+optional sub-inputs for a selected DYNAMIC_COMBO / COMFY_DYNAMICCOMBO_V3 option."""
+    if not isinstance(spec, (list, tuple)) or len(spec) < 2:
+        return {}
+    if spec[0] not in ("DYNAMIC_COMBO", "COMFY_DYNAMICCOMBO_V3") or not isinstance(spec[1], dict):
+        return {}
+    for item in spec[1].get("options", []):
+        if isinstance(item, dict) and str(item.get("key")) == str(selected_key):
+            sub_inp = item.get("inputs", {})
+            merged: dict[str, Any] = {}
+            for bucket in ("required", "optional"):
+                block = sub_inp.get(bucket)
+                if isinstance(block, dict):
+                    merged.update(block)
+            return merged
+    return {}
 
 
 def _load_workflow_json(
@@ -1629,13 +1502,6 @@ def compute_qwen_work_dimensions(
     return max(32, int(width)), max(32, int(height))
 
 
-def load_wan_workflow_template(
-    path: Path = WAN_WORKFLOW_PATH,
-) -> dict[str, Any]:
-    """Load and structurally verify workflows/wan22_i2v_api.json."""
-    return _load_workflow_json(path, WAN_REQUIRED_NODE_IDS, "Wan 2.2 I2V")
-
-
 def fetch_object_info(comfyui_url: str = COMFYUI_URL) -> dict[str, Any]:
     """Fetch live /object_info schema from ComfyUI."""
     try:
@@ -1662,11 +1528,46 @@ def _extract_combo_options(spec: Any) -> list[Any] | None:
         options = spec[1].get("options")
         if isinstance(options, list):
             return options
-    if first == "COMFY_DYNAMICCOMBO_V3" and len(spec) >= 2 and isinstance(spec[1], dict):
+    if first in ("DYNAMIC_COMBO", "COMFY_DYNAMICCOMBO_V3") and len(spec) >= 2 and isinstance(spec[1], dict):
         opts = spec[1].get("options")
         if isinstance(opts, list):
             return [o.get("key") for o in opts if isinstance(o, dict) and "key" in o]
     return None
+
+
+def _assert_inputs_known(
+    prompt_graph: dict[str, Any], object_info: dict[str, Any]
+) -> list[str]:
+    """Verify every input key in prompt_graph exists in its node's /object_info schema."""
+    errors: list[str] = []
+    for node_id, node in prompt_graph.items():
+        if not isinstance(node, dict):
+            continue
+        class_type = node.get("class_type")
+        if not class_type or class_type not in object_info:
+            continue
+        inputs = node.get("inputs", {})
+        if not isinstance(inputs, dict):
+            continue
+        all_specs = _h3_node_inputs(object_info[class_type])
+        for input_name in inputs:
+            base_name = input_name.split(".", 1)[0]
+            if base_name not in all_specs:
+                errors.append(
+                    f"Node '{node_id}' ({class_type}): unbekannter Input '{input_name}'."
+                )
+                continue
+            if "." in input_name:
+                base_spec = all_specs[base_name]
+                if isinstance(base_spec, (list, tuple)) and base_spec and base_spec[0] in ("DYNAMIC_COMBO", "COMFY_DYNAMICCOMBO_V3"):
+                    sub_key = input_name.split(".", 1)[1]
+                    selected = str(inputs.get(base_name, ""))
+                    sub_specs = _h3_dynamic_combo_subinputs(base_spec, selected)
+                    if sub_key not in sub_specs:
+                        errors.append(
+                            f"Node '{node_id}' ({class_type}): unbekannter Dynamic-Input '{input_name}' für Auswahl {selected!r}."
+                        )
+    return errors
 
 
 def validate_workflow_against_object_info(
@@ -2259,113 +2160,271 @@ def _ensure_florence_sam2_available(object_info: dict[str, Any]) -> None:
         )
 
 
-def _configure_power_lora_node(
-    node: dict[str, Any],
-    model_ref: list[Any],
-    loras: list[tuple[str, float]] | None,
-) -> None:
-    """Populate a 3-slot MODEL-only Power Lora Loader (rgthree) node."""
-    slots = list(loras or [])[:3]
-    while len(slots) < 3:
-        slots.append(("None", 0.0))
-    inputs: dict[str, Any] = {"model": model_ref}
-    for idx, (lora_name, strength) in enumerate(slots, start=1):
-        enabled = bool(lora_name and lora_name != "None" and float(strength) != 0.0)
-        inputs[f"lora_{idx}"] = {
-            "on": enabled,
-            "lora": lora_name if enabled else "None",
-            "strength": float(strength) if enabled else 0.0,
-        }
-    node["inputs"] = inputs
-
-
-def build_wan_i2v_graph(
-    template: dict[str, Any],
-    uploaded_image_name: str,
-    prompt_text: str,
-    negative_prompt: str,
+def build_h3_i2v_graph(
+    object_info: dict[str, Any],
+    *,
+    model_file: str,
+    first_image_name: str,
+    last_image_name: str | None = None,
+    prompt: str,
+    audio_prompt: str = "",
+    negative_prompt: str = "",
     width: int,
     height: int,
-    frame_count: int,
+    length: int,
+    steps: int,
+    cfg: float,
+    sampler: str,
+    scheduler: str,
     seed: int,
-    mode: str = WAN_MODE_LIGHTNING,
-    shift: float = WAN_DEFAULT_SHIFT,
-    lightning_low_strength: float = WAN_DEFAULT_LIGHTNING_LOW_STRENGTH,
-    high_loras: list[tuple[str, float]] | None = None,
-    low_loras: list[tuple[str, float]] | None = None,
+    filename_prefix: str = "video/H3_10Eros",
 ) -> dict[str, Any]:
-    """Build a Wan 2.2 I2V 14B dual-expert ComfyUI API graph with split High/Low Power Lora Loaders."""
-    prompt_graph = copy.deepcopy(template)
-    use_lightning = mode == WAN_MODE_LIGHTNING
+    """Build and validate a MiniMax H3 / 10Eros-Max ComfyUI API workflow against /object_info."""
+    missing_nodes = [n for n in H3_REQUIRED_NODES if n not in object_info]
+    if missing_nodes:
+        raise RuntimeError(
+            f"Fehlende ComfyUI-Nodes für MiniMax H3: {', '.join(missing_nodes)}"
+        )
 
-    prompt_graph[WAN_NODE_LOAD_IMAGE]["inputs"]["image"] = uploaded_image_name
-    prompt_graph[WAN_NODE_POS_PROMPT]["inputs"]["text"] = prompt_text
-    prompt_graph[WAN_NODE_NEG_PROMPT]["inputs"]["text"] = (
-        negative_prompt.strip() if negative_prompt else WAN_DEFAULT_NEG
+    unet_opts = _extract_combo_options(
+        _h3_node_inputs(object_info["UNETLoader"]).get("unet_name")
+    ) or []
+    if model_file not in unet_opts:
+        raise RuntimeError(
+            f"Modell '{model_file}' fehlt in ComfyUI – Download-Log /workspace/logs/download.log prüfen"
+        )
+
+    clip_inputs = _h3_node_inputs(object_info["CLIPLoader"])
+    clip_opts = _extract_combo_options(clip_inputs.get("clip_name")) or []
+    if not clip_opts:
+        raise RuntimeError(
+            "H3 Text-Encoder fehlt in ComfyUI – Download-Log /workspace/logs/download.log prüfen"
+        )
+    clip_name = _h3_pick(clip_opts, H3_DEFAULT_TEXT_ENCODER, ("qwen3vl", "minimax"))
+
+    clip_type_opts = _extract_combo_options(clip_inputs.get("type")) or []
+    if "minimax" not in clip_type_opts:
+        raise RuntimeError(
+            f"CLIPLoader-Typ 'minimax' fehlt in ComfyUI (verfügbar: {clip_type_opts})."
+        )
+
+    vae_opts = _extract_combo_options(
+        _h3_node_inputs(object_info["VAELoader"]).get("vae_name")
+    ) or []
+    video_vae_opts = [
+        v for v in vae_opts if "audio" not in str(v).lower() and "video_vae" in str(v).lower()
+    ]
+    audio_vae_opts = [v for v in vae_opts if "audio_vae" in str(v).lower()]
+    if not video_vae_opts or not audio_vae_opts:
+        raise RuntimeError(
+            "H3 Video-VAE oder Audio-VAE fehlt in ComfyUI – Download-Log /workspace/logs/download.log prüfen"
+        )
+    video_vae = _h3_pick(video_vae_opts, H3_DEFAULT_VIDEO_VAE, ("video_vae",))
+    audio_vae = _h3_pick(audio_vae_opts, H3_DEFAULT_AUDIO_VAE, ("audio_vae",))
+
+    sampler_opts = _extract_combo_options(
+        _h3_node_inputs(object_info["KSamplerSelect"]).get("sampler_name")
+    ) or []
+    used_sampler = (
+        sampler if sampler in sampler_opts else _h3_pick(sampler_opts, "euler", ("euler",))
     )
 
-    prompt_graph[WAN_NODE_I2V]["inputs"]["width"] = int(width)
-    prompt_graph[WAN_NODE_I2V]["inputs"]["height"] = int(height)
-    prompt_graph[WAN_NODE_I2V]["inputs"]["length"] = int(frame_count)
-    prompt_graph[WAN_NODE_I2V]["inputs"]["batch_size"] = 1
+    sched_opts = _extract_combo_options(
+        _h3_node_inputs(object_info["BasicScheduler"]).get("scheduler")
+    ) or []
+    used_scheduler = (
+        scheduler if scheduler in sched_opts else _h3_pick(sched_opts, "simple", ("simple",))
+    )
 
-    high_model_ref: list[Any] = [WAN_NODE_UNET_HIGH, 0]
-    low_model_ref: list[Any] = [WAN_NODE_UNET_LOW, 0]
+    full_prompt = (prompt or "").strip()
+    audio_clean = (audio_prompt or "").strip()
+    if audio_clean:
+        sep = "\n\n" if full_prompt else ""
+        full_prompt = f"{full_prompt}{sep}Audio: {audio_clean}"
+    if not full_prompt:
+        full_prompt = "Natural smooth motion with ambient room tone."
 
-    if use_lightning:
-        prompt_graph[WAN_NODE_LORA_HIGH]["inputs"]["model"] = high_model_ref
-        prompt_graph[WAN_NODE_LORA_HIGH]["inputs"]["lora_name"] = WAN_LORA_LIGHTNING_HIGH
-        prompt_graph[WAN_NODE_LORA_HIGH]["inputs"]["strength_model"] = 1.0
-        high_model_ref = [WAN_NODE_LORA_HIGH, 0]
+    prompt_graph: dict[str, Any] = {
+        H3_NODE_UNET: {
+            "class_type": "UNETLoader",
+            "inputs": {"unet_name": model_file, "weight_dtype": "default"},
+        },
+        H3_NODE_CLIP: {
+            "class_type": "CLIPLoader",
+            "inputs": {"clip_name": clip_name, "type": "minimax", "device": "default"},
+        },
+        H3_NODE_VIDEO_VAE: {
+            "class_type": "VAELoader",
+            "inputs": {"vae_name": video_vae},
+        },
+        H3_NODE_AUDIO_VAE: {
+            "class_type": "VAELoader",
+            "inputs": {"vae_name": audio_vae},
+        },
+    }
 
-        used_low_speed = float(lightning_low_strength)
-        if used_low_speed != 0.0:
-            prompt_graph[WAN_NODE_LORA_LOW]["inputs"]["model"] = low_model_ref
-            prompt_graph[WAN_NODE_LORA_LOW]["inputs"]["lora_name"] = WAN_LORA_LIGHTNING_LOW
-            prompt_graph[WAN_NODE_LORA_LOW]["inputs"]["strength_model"] = used_low_speed
-            low_model_ref = [WAN_NODE_LORA_LOW, 0]
-        else:
-            prompt_graph.pop(WAN_NODE_LORA_LOW, None)
+    h3_inputs: dict[str, Any] = {
+        "clip": [H3_NODE_CLIP, 0],
+        "vae": [H3_NODE_VIDEO_VAE, 0],
+        "prompt": full_prompt,
+        "width": int(width),
+        "height": int(height),
+        "length": int(length),
+    }
+    if first_image_name:
+        prompt_graph[H3_NODE_FIRST_FRAME] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": first_image_name},
+        }
+        h3_inputs["first_frame"] = [H3_NODE_FIRST_FRAME, 0]
+    if last_image_name:
+        prompt_graph[H3_NODE_LAST_FRAME] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": last_image_name},
+        }
+        h3_inputs["last_frame"] = [H3_NODE_LAST_FRAME, 0]
+
+    prompt_graph[H3_NODE_I2V] = {
+        "class_type": "MiniMaxH3ImageToVideo",
+        "inputs": h3_inputs,
+    }
+
+    used_cfg = max(1.0, float(cfg))
+    if used_cfg > 1.0 and "CFGGuider" in object_info and "CLIPTextEncode" in object_info:
+        prompt_graph[H3_NODE_NEG_PROMPT] = {
+            "class_type": "CLIPTextEncode",
+            "inputs": {
+                "clip": [H3_NODE_CLIP, 0],
+                "text": (negative_prompt or "").strip(),
+            },
+        }
+        prompt_graph[H3_NODE_GUIDER] = {
+            "class_type": "CFGGuider",
+            "inputs": {
+                "model": [H3_NODE_UNET, 0],
+                "positive": [H3_NODE_I2V, 0],
+                "negative": [H3_NODE_NEG_PROMPT, 0],
+                "cfg": used_cfg,
+            },
+        }
     else:
-        prompt_graph.pop(WAN_NODE_LORA_HIGH, None)
-        prompt_graph.pop(WAN_NODE_LORA_LOW, None)
+        prompt_graph[H3_NODE_GUIDER] = {
+            "class_type": "BasicGuider",
+            "inputs": {
+                "model": [H3_NODE_UNET, 0],
+                "conditioning": [H3_NODE_I2V, 0],
+            },
+        }
 
-    _configure_power_lora_node(
-        prompt_graph[WAN_NODE_POWER_LORA_HIGH], high_model_ref, high_loras
-    )
-    _configure_power_lora_node(
-        prompt_graph[WAN_NODE_POWER_LORA_LOW], low_model_ref, low_loras
-    )
+    prompt_graph[H3_NODE_NOISE] = {
+        "class_type": "RandomNoise",
+        "inputs": {"noise_seed": int(seed)},
+    }
+    prompt_graph[H3_NODE_SAMPLER_SELECT] = {
+        "class_type": "KSamplerSelect",
+        "inputs": {"sampler_name": used_sampler},
+    }
+    prompt_graph[H3_NODE_SCHEDULER] = {
+        "class_type": "BasicScheduler",
+        "inputs": {
+            "model": [H3_NODE_UNET, 0],
+            "scheduler": used_scheduler,
+            "steps": max(1, min(50, int(steps))),
+            "denoise": 1.0,
+        },
+    }
+    prompt_graph[H3_NODE_SAMPLER] = {
+        "class_type": "SamplerCustomAdvanced",
+        "inputs": {
+            "noise": [H3_NODE_NOISE, 0],
+            "guider": [H3_NODE_GUIDER, 0],
+            "sampler": [H3_NODE_SAMPLER_SELECT, 0],
+            "sigmas": [H3_NODE_SCHEDULER, 0],
+            "latent_image": [H3_NODE_I2V, 1],
+        },
+    }
+    prompt_graph[H3_NODE_VAE_DECODE] = {
+        "class_type": "VAEDecode",
+        "inputs": {
+            "samples": [H3_NODE_SAMPLER, 0],
+            "vae": [H3_NODE_VIDEO_VAE, 0],
+        },
+    }
+    prompt_graph[H3_NODE_VAE_DECODE_AUDIO] = {
+        "class_type": "VAEDecodeAudio",
+        "inputs": {
+            "samples": [H3_NODE_SAMPLER, 0],
+            "vae": [H3_NODE_AUDIO_VAE, 0],
+        },
+    }
 
-    used_shift = max(0.5, float(shift))
-    prompt_graph[WAN_NODE_SHIFT_HIGH]["inputs"]["model"] = [WAN_NODE_POWER_LORA_HIGH, 0]
-    prompt_graph[WAN_NODE_SHIFT_HIGH]["inputs"]["shift"] = used_shift
-    prompt_graph[WAN_NODE_SHIFT_LOW]["inputs"]["model"] = [WAN_NODE_POWER_LORA_LOW, 0]
-    prompt_graph[WAN_NODE_SHIFT_LOW]["inputs"]["shift"] = used_shift
+    cv_schema = _h3_node_inputs(object_info["CreateVideo"])
+    cv_inputs: dict[str, Any] = {
+        "images": [H3_NODE_VAE_DECODE, 0],
+        "fps": float(H3_FPS),
+        "audio": [H3_NODE_VAE_DECODE_AUDIO, 0],
+    }
+    if "bit_depth" in cv_schema:
+        bd_opts = _extract_combo_options(cv_schema["bit_depth"]) or []
+        if "auto" in bd_opts:
+            cv_inputs["bit_depth"] = "auto"
+    prompt_graph[H3_NODE_CREATE_VIDEO] = {
+        "class_type": "CreateVideo",
+        "inputs": cv_inputs,
+    }
 
-    total_steps = 4 if use_lightning else 20
-    split_step = 2 if use_lightning else 10
-    used_cfg = 1.0 if use_lightning else 3.5
+    sv_schema = _h3_node_inputs(object_info["SaveVideo"])
+    sv_inputs: dict[str, Any] = {
+        "video": [H3_NODE_CREATE_VIDEO, 0],
+        "filename_prefix": filename_prefix,
+    }
+    fmt_spec = sv_schema.get("format")
+    if fmt_spec is not None:
+        fmt_opts = _extract_combo_options(fmt_spec) or []
+        fmt_choice = (
+            "mp4"
+            if "mp4" in fmt_opts
+            else ("auto" if "auto" in fmt_opts else (fmt_opts[0] if fmt_opts else None))
+        )
+        if fmt_choice is not None:
+            sv_inputs["format"] = fmt_choice
+            if isinstance(fmt_spec, (list, tuple)) and fmt_spec[0] in ("DYNAMIC_COMBO", "COMFY_DYNAMICCOMBO_V3"):
+                fmt_sub = _h3_dynamic_combo_subinputs(fmt_spec, str(fmt_choice))
+                if "codec" in fmt_sub:
+                    codec_opts = _extract_combo_options(fmt_sub["codec"]) or []
+                    codec_choice = (
+                        "h264"
+                        if "h264" in codec_opts
+                        else ("auto" if "auto" in codec_opts else (codec_opts[0] if codec_opts else None))
+                    )
+                    if codec_choice is not None:
+                        sv_inputs["format.codec"] = codec_choice
+            elif "codec" in sv_schema:
+                codec_opts = _extract_combo_options(sv_schema["codec"]) or []
+                if "h264" in codec_opts:
+                    sv_inputs["codec"] = "h264"
+                elif "auto" in codec_opts:
+                    sv_inputs["codec"] = "auto"
+    elif "codec" in sv_schema:
+        codec_opts = _extract_combo_options(sv_schema["codec"]) or []
+        if "h264" in codec_opts:
+            sv_inputs["codec"] = "h264"
+        elif "auto" in codec_opts:
+            sv_inputs["codec"] = "auto"
 
-    ks_high = prompt_graph[WAN_NODE_KSAMPLER_HIGH]["inputs"]
-    ks_high["noise_seed"] = int(seed)
-    ks_high["steps"] = total_steps
-    ks_high["cfg"] = used_cfg
-    ks_high["start_at_step"] = 0
-    ks_high["end_at_step"] = split_step
-    ks_high["add_noise"] = "enable"
-    ks_high["return_with_leftover_noise"] = "enable"
+    prompt_graph[H3_NODE_SAVE_VIDEO] = {
+        "class_type": "SaveVideo",
+        "inputs": sv_inputs,
+    }
 
-    ks_low = prompt_graph[WAN_NODE_KSAMPLER_LOW]["inputs"]
-    ks_low["noise_seed"] = int(seed)
-    ks_low["steps"] = total_steps
-    ks_low["cfg"] = used_cfg
-    ks_low["start_at_step"] = split_step
-    ks_low["end_at_step"] = 10000
-    ks_low["add_noise"] = "disable"
-    ks_low["return_with_leftover_noise"] = "disable"
-
-    prompt_graph[WAN_NODE_CREATE_VIDEO]["inputs"]["fps"] = float(WAN_FPS)
+    validation_errors = _assert_inputs_known(
+        prompt_graph, object_info
+    ) + validate_workflow_against_object_info(prompt_graph, object_info)
+    if validation_errors:
+        raise ValueError(
+            "MiniMax-H3-Workflow-Validierung gegen /object_info fehlgeschlagen:\n- "
+            + "\n- ".join(validation_errors)
+        )
     return prompt_graph
 
 
@@ -2968,7 +3027,7 @@ def fetch_output_video(
     resp.raise_for_status()
     GRADIO_TEMP_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(meta["filename"]).suffix or ".mp4"
-    out_path = GRADIO_TEMP_DIR / f"wan22_{uuid.uuid4().hex[:10]}{ext}"
+    out_path = GRADIO_TEMP_DIR / f"video_{uuid.uuid4().hex[:10]}{ext}"
     out_path.write_bytes(resp.content)
     return str(out_path)
 
@@ -3752,59 +3811,29 @@ def run_qwen_auto_mask_preview(
         )
 
 
-_WAN_NODE_LABELS: dict[str, str] = {
-    WAN_NODE_LOAD_IMAGE: "Startbild laden",
-    WAN_NODE_UNET_HIGH: "Wan High-Noise-Modell laden",
-    WAN_NODE_UNET_LOW: "Wan Low-Noise-Modell laden",
-    WAN_NODE_CLIP: "UMT5 Text-Encoder laden",
-    WAN_NODE_VAE: "Wan VAE laden",
-    WAN_NODE_LORA_HIGH: "High-Noise Speed-LoRA laden",
-    WAN_NODE_LORA_LOW: "Low-Noise Speed-LoRA laden",
-    WAN_NODE_POWER_LORA_HIGH: "High-Noise LoRAs anwenden",
-    WAN_NODE_POWER_LORA_LOW: "Low-Noise LoRAs anwenden",
-    WAN_NODE_SHIFT_HIGH: "Shift (High) setzen",
-    WAN_NODE_SHIFT_LOW: "Shift (Low) setzen",
-    WAN_NODE_POS_PROMPT: "Positiv-Prompt enkodieren",
-    WAN_NODE_NEG_PROMPT: "Negativ-Prompt enkodieren",
-    WAN_NODE_I2V: "I2V Video-Latent erzeugen",
-    WAN_NODE_KSAMPLER_HIGH: "Sampling High-Noise (Pass 1/2)",
-    WAN_NODE_KSAMPLER_LOW: "Sampling Low-Noise (Pass 2/2)",
-    WAN_NODE_VAE_DECODE: "VAE-Decode (Frames)",
-    WAN_NODE_CREATE_VIDEO: "Video-Frames zusammenbauen",
-    WAN_NODE_SAVE_VIDEO: "MP4-Export (H.264)",
-}
-
-
-def run_wan_i2v(
+def run_h3_i2v(
     start_image: Image.Image | None,
+    last_image: Image.Image | None,
     prompt_text: str,
+    audio_prompt: str,
     negative_prompt: str,
-    mode: str,
+    variant: str,
     duration_s: float,
     resolution_preset: str,
+    aspect_preset: str,
+    steps: int | float,
+    cfg: float,
+    sampler: str,
+    scheduler: str,
     seed_input: int | float,
-    shift: float,
-    lightning_low_strength: float,
-    high_lora_1: str,
-    high_strength_1: float,
-    high_lora_2: str,
-    high_strength_2: float,
-    high_lora_3: str,
-    high_strength_3: float,
-    low_lora_1: str,
-    low_strength_1: float,
-    low_lora_2: str,
-    low_strength_2: float,
-    low_lora_3: str,
-    low_strength_3: float,
     session_id: str | None,
     progress: gr.Progress = gr.Progress(),
 ) -> Iterator[tuple[str | None, str, str]]:
-    """Run a Wan 2.2 I2V 14B ComfyUI job and return the generated H.264 MP4 video."""
+    """Run a MiniMax H3 / 10Eros-Max ComfyUI job and return the generated H.264 MP4 video with audio."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
     cancel_event.clear()
-    progress_title = "Wan 2.2 I2V 14B (Bild → Video)"
+    progress_title = "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
 
     try:
         if start_image is None:
@@ -3814,47 +3843,33 @@ def run_wan_i2v(
         prompt_clean = (prompt_text or "").strip()
         if not prompt_clean:
             raise ValueError(
-                "Bitte einen Bewegungs-Prompt eingeben (z. B. Kamerabewegung + Aktion)."
+                "Bitte einen Video- & Kamera-Prompt eingeben (z. B. Szene + Bewegung + Kamera)."
             )
 
-        rgb_img = start_image.convert("RGB")
-        width, height = compute_wan_dimensions(rgb_img, resolution_preset)
-        frame_count = compute_wan_frame_count(duration_s, WAN_FPS)
+        rgb_first = start_image.convert("RGB")
+        rgb_last = last_image.convert("RGB") if last_image is not None else None
+        width, height = compute_h3_dimensions(rgb_first, resolution_preset, aspect_preset)
+        frame_count = h3_align_frame_count(duration_s, H3_FPS)
+        used_steps = max(1, min(50, int(steps)))
+        used_cfg = max(1.0, float(cfg))
         raw_seed = int(seed_input) if seed_input is not None else -1
         run_seed = random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed
 
-        high_loras = [
-            (high_lora_1, float(high_strength_1)),
-            (high_lora_2, float(high_strength_2)),
-            (high_lora_3, float(high_strength_3)),
-        ]
-        low_loras = [
-            (low_lora_1, float(low_strength_1)),
-            (low_lora_2, float(low_strength_2)),
-            (low_lora_3, float(low_strength_3)),
-        ]
-        active_high = normalize_loras(high_loras)
-        active_low = normalize_loras(low_loras)
-        high_label = (
-            ", ".join(f"{Path(n).name} ({s:.2f})" for n, s in active_high) or "None"
-        )
-        low_label = (
-            ", ".join(f"{Path(n).name} ({s:.2f})" for n, s in active_low) or "None"
-        )
-        used_low_speed = float(lightning_low_strength)
+        is_quality = variant == H3_VARIANT_QUALITY
+        model_file = H3_MODEL_QUALITY if is_quality else H3_MODEL_TURBO
+        variant_short = "Qualität (raw)" if is_quality else "Turbo (Hybrid)"
 
         running_status = (
-            f"Läuft (Wan 2.2 I2V 14B | {mode}): {width}×{height} | "
-            f"{frame_count} Frames (~{frame_count / WAN_FPS:.1f}s @ {WAN_FPS} FPS) | "
-            f"Seed: {run_seed} | Low-Speed: {used_low_speed:.2f} | "
-            f"High: {high_label} | Low: {low_label}..."
+            f"Läuft (MiniMax H3 | {variant_short}): {model_file} | {width}×{height} | "
+            f"{frame_count} Frames (~{frame_count / H3_FPS:.1f}s @ {H3_FPS} FPS) | "
+            f"{used_steps} Steps | {sampler}/{scheduler} | CFG {used_cfg:.1f} | Seed: {run_seed}..."
         )
-        progress(0.02, desc="Bereite Wan 2.2 Backend vor...")
+        progress(0.02, desc="Bereite MiniMax H3 Backend vor...")
         yield (
             gr.update(),
             render_progress_html(
                 progress_title,
-                detail=f"Bereite Wan 2.2 I2V vor ({width}×{height}, {frame_count} Frames)...",
+                detail=f"Bereite MiniMax H3 vor ({width}×{height}, {frame_count} Frames, {used_steps} Steps)...",
                 percent=2.0,
                 elapsed_s=time.monotonic() - started,
                 state="running",
@@ -3862,43 +3877,38 @@ def run_wan_i2v(
             running_status,
         )
 
-        _ensure_backend_vram_ready(MODEL_WAN)
-        template = load_wan_workflow_template()
+        _ensure_backend_vram_ready(MODEL_H3)
 
         run_tag = uuid.uuid4().hex[:10]
-        uploaded_image_name = upload_pil_image_to_comfyui(
-            rgb_img, f"wan_start_{run_tag}.png"
+        first_image_name = upload_pil_image_to_comfyui(
+            rgb_first, f"h3_first_{run_tag}.png"
+        )
+        last_image_name = (
+            upload_pil_image_to_comfyui(rgb_last, f"h3_last_{run_tag}.png")
+            if rgb_last is not None
+            else None
         )
         object_info = fetch_object_info()
 
-        prompt_graph = build_wan_i2v_graph(
-            template=template,
-            uploaded_image_name=uploaded_image_name,
-            prompt_text=prompt_clean,
-            negative_prompt=negative_prompt or WAN_DEFAULT_NEG,
+        prompt_graph = build_h3_i2v_graph(
+            object_info=object_info,
+            model_file=model_file,
+            first_image_name=first_image_name,
+            last_image_name=last_image_name,
+            prompt=prompt_clean,
+            audio_prompt=audio_prompt or "",
+            negative_prompt=negative_prompt or "",
             width=width,
             height=height,
-            frame_count=frame_count,
+            length=frame_count,
+            steps=used_steps,
+            cfg=used_cfg,
+            sampler=sampler,
+            scheduler=scheduler,
             seed=run_seed,
-            mode=mode,
-            shift=float(shift),
-            lightning_low_strength=used_low_speed,
-            high_loras=high_loras,
-            low_loras=low_loras,
+            filename_prefix=f"video/H3_10Eros_{run_tag}",
         )
 
-        validation_errors = validate_workflow_against_object_info(
-            prompt_graph, object_info
-        )
-        if validation_errors:
-            raise ValueError(
-                "Wan-2.2-Workflow-Validierung gegen /object_info fehlgeschlagen:\n- "
-                + "\n- ".join(validation_errors)
-            )
-
-        use_lightning = mode == WAN_MODE_LIGHTNING
-        total_steps = 4 if use_lightning else 20
-        split_step = 2 if use_lightning else 10
         client_id = str(uuid.uuid4())
         prompt_id = ""
         history_entry: dict[str, Any] | None = None
@@ -3915,25 +3925,23 @@ def run_wan_i2v(
                     elapsed_s=el,
                     state="cancelled",
                 ),
-                f"SOFORT ABGEBROCHEN (Wan 2.2 I2V) nach {el:.1f}s.",
+                f"SOFORT ABGEBROCHEN (MiniMax H3) nach {el:.1f}s.",
             )
             return
 
         for ev_type, payload in iter_comfyui_job(
             prompt_graph=prompt_graph,
             client_id=client_id,
-            node_labels=_WAN_NODE_LABELS,
-            step_node_offsets={
-                WAN_NODE_KSAMPLER_HIGH: (0, split_step),
-                WAN_NODE_KSAMPLER_LOW: (split_step, total_steps - split_step),
-            },
-            total_steps_hint=total_steps,
+            node_labels=_H3_NODE_LABELS,
+            step_node_offsets={H3_NODE_SAMPLER: (0, used_steps)},
+            total_steps_hint=used_steps,
             post_sampling_nodes=(
-                WAN_NODE_VAE_DECODE,
-                WAN_NODE_CREATE_VIDEO,
-                WAN_NODE_SAVE_VIDEO,
+                H3_NODE_VAE_DECODE,
+                H3_NODE_VAE_DECODE_AUDIO,
+                H3_NODE_CREATE_VIDEO,
+                H3_NODE_SAVE_VIDEO,
             ),
-            decode_buffer_s=6.0,
+            decode_buffer_s=10.0,
             cancel_event=cancel_event,
         ):
             if ev_type == "submitted":
@@ -3966,31 +3974,30 @@ def run_wan_i2v(
                     elapsed_s=el,
                     state="cancelled",
                 ),
-                f"SOFORT ABGEBROCHEN (Wan 2.2 I2V) nach {el:.1f}s.",
+                f"SOFORT ABGEBROCHEN (MiniMax H3) nach {el:.1f}s.",
             )
             return
 
         if history_entry is None:
             raise RuntimeError("ComfyUI lieferte kein Video-Ergebnis zurück.")
 
-        video_path = fetch_output_video(history_entry, WAN_NODE_SAVE_VIDEO)
+        video_path = fetch_output_video(history_entry, H3_NODE_SAVE_VIDEO)
         if video_path is None:
             raise RuntimeError(
-                f"Kein Video-Output von Node '{WAN_NODE_SAVE_VIDEO}' erhalten."
+                f"Kein Video-Output von Node '{H3_NODE_SAVE_VIDEO}' erhalten."
             )
 
         elapsed = time.monotonic() - started
         progress(1.0, desc="Video fertig")
         status_msg = (
-            f"OK (Wan 2.2 I2V 14B) | Modus: {mode} | {width}×{height} | "
-            f"{frame_count} Frames ({WAN_FPS} FPS) | Seed: {run_seed} | "
-            f"Shift: {float(shift):.1f} | Low-Speed: {used_low_speed:.2f} | "
-            f"High: {high_label} | Low: {low_label} | "
-            f"Dauer: {elapsed:.1f}s | Prompt-ID: {prompt_id}"
+            f"OK (MiniMax H3 · 10Eros-Max) | Modus: {variant_short} | Modell: {model_file} | "
+            f"{width}×{height} | {frame_count} Frames ({H3_FPS} FPS) | "
+            f"Steps: {used_steps} | {sampler}/{scheduler} | CFG: {used_cfg:.1f} | "
+            f"Seed: {run_seed} | Dauer: {elapsed:.1f}s | Prompt-ID: {prompt_id}"
         )
         done_html = render_progress_html(
             progress_title,
-            detail=f"Video erstellt ({width}×{height}, {frame_count} Frames @ {WAN_FPS} FPS)",
+            detail=f"Video + Ton erstellt ({width}×{height}, {frame_count} Frames @ {H3_FPS} FPS)",
             percent=100.0,
             elapsed_s=elapsed,
             state="done",
@@ -4005,7 +4012,7 @@ def run_wan_i2v(
             elapsed_s=time.monotonic() - started,
             state="error",
         )
-        yield None, err_html, f"FEHLER (Wan 2.2 I2V):\n{exc}"
+        yield None, err_html, f"FEHLER (MiniMax H3):\n{exc}"
 
 
 def _scan_output_media(
@@ -4254,39 +4261,15 @@ def _launch_accepts_css() -> bool:
 
 
 def build_ui() -> gr.Blocks:
-    """Create the Gradio Blocks application for Qwen-Image-2.1 and Wan 2.2 I2V 14B."""
-    initial_loras = scan_non_wan22_loras()
-    initial_wan_high_loras = scan_wan22_high_loras()
-    initial_wan_low_loras = scan_wan22_low_loras()
+    """Create the Gradio Blocks application for Qwen-Image-2.1 and MiniMax H3 · 10Eros-Max."""
+    initial_loras = scan_qwen_loras()
     initial_qwen_unets = scan_qwen_unets()
     default_qwen_lora = (
         QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in initial_loras else "None"
     )
-    initial_wan_preset = (
-        WAN_PRESET_REALISM
-        if WAN_LORA_ANATOMY_HIGH in initial_wan_high_loras
-        else WAN_PRESET_PUR
-    )
-    init_h_slots, init_l_slots, init_low_speed = _resolve_wan_preset_slots(
-        initial_wan_preset, initial_wan_high_loras, initial_wan_low_loras
-    )
-    initial_trigger_md = format_wan_trigger_info(
-        init_h_slots[0][0],
-        init_h_slots[0][1],
-        init_h_slots[1][0],
-        init_h_slots[1][1],
-        init_h_slots[2][0],
-        init_h_slots[2][1],
-        init_l_slots[0][0],
-        init_l_slots[0][1],
-        init_l_slots[1][0],
-        init_l_slots[1][1],
-        init_l_slots[2][0],
-        init_l_slots[2][1],
-    )
 
     blocks_kwargs: dict[str, Any] = {
-        "title": "Qwen-Image-2.1 & Wan 2.2 I2V Studio",
+        "title": "Qwen-Image-2.1 & MiniMax H3 Studio",
         "delete_cache": (1800, 3600),
     }
     if not _launch_accepts_css():
@@ -4302,7 +4285,7 @@ def build_ui() -> gr.Blocks:
         active_model_state = gr.State(value=MODEL_QWEN)
 
         gr.Markdown(
-            "## Qwen-Image-2.1 & Wan 2.2 I2V 14B Studio (ComfyUI Backend)\n"
+            "## Qwen-Image-2.1 & MiniMax H3 · 10Eros-Max Studio (ComfyUI Backend)\n"
             "**So funktioniert's:** ① Modell & Modus wählen → ② Bild hochladen → ③ (bei Inpainting) Maske festlegen → "
             "④ Prompt schreiben → ⑤ Preset wählen → ⑥ Generieren. Alle Details & Knopf-Erklärungen im Tab **Hilfe & Anleitung**."
         )
@@ -4311,10 +4294,10 @@ def build_ui() -> gr.Blocks:
             with gr.Tab("Studio (Generierung)"):
                 with gr.Row():
                     model_select = gr.Dropdown(
-                        choices=[MODEL_QWEN, MODEL_WAN],
+                        choices=[MODEL_QWEN, MODEL_H3],
                         value=MODEL_QWEN,
                         label="Aktives Modell",
-                        info="Wechselt zwischen Qwen-Image-2.1 (Bild-Edit / T2I / Inpainting) und Wan 2.2 Video. Leert VRAM (/free) beim Modellwechsel.",
+                        info="Wechselt zwischen Qwen-Image-2.1 (Bild-Edit / T2I / Inpainting) und MiniMax H3 · 10Eros-Max (Video + Ton). Leert VRAM (/free) beim Modellwechsel.",
                         interactive=True,
                         scale=3,
                     )
@@ -4672,207 +4655,120 @@ def build_ui() -> gr.Blocks:
                                         value="default",
                                     )
 
-                        with gr.Column(visible=False) as wan_panel:
-                            wan_preset_in = gr.Dropdown(
-                                label="Wan 2.2 LoRA-Preset",
-                                info="Befüllt High-/Low-Noise-LoRAs samt konservativer Start-Stärken (Summe High ≤ 1.3, Summe Low ≤ 1.0, Low-Speed = 0.6).",
-                                choices=WAN_PRESET_CHOICES,
-                                value=initial_wan_preset,
-                                interactive=True,
+                        with gr.Column(visible=False) as h3_panel:
+                            h3_variant_in = gr.Radio(
+                                choices=[H3_VARIANT_TURBO, H3_VARIANT_QUALITY],
+                                value=H3_VARIANT_TURBO,
+                                label="MiniMax H3 / 10Eros-Max Modus",
+                                info="Turbo: 8 Steps, ca. 1–3 Min. Qualität: 20 Steps ohne Turbo, deutlich langsamer, besserer Ton.",
                             )
-                            gr.Markdown(
-                                "ℹ️ Das LoRA-Preset befüllt passende High-/Low-Noise-LoRAs samt Triggerwörtern automatisch."
-                            )
-                            wan_trigger_info_md = gr.Markdown(value=initial_trigger_md)
-                            wan_mode_in = gr.Radio(
-                                choices=[WAN_MODE_LIGHTNING, WAN_MODE_QUALITY],
-                                value=WAN_MODE_LIGHTNING,
-                                label="Wan 2.2 I2V Modus",
-                                info="Lightning (4 Steps, CFG 1.0) = sehr schnell, aber Negativ-Prompt inaktiv & oft übertriebene Proportionen. Qualität (20 Steps, CFG 3.5) = langsamer, aber präzisere Anatomie & Negativ-Prompt aktiv.",
-                            )
-                            gr.Markdown("### ① Startbild")
-                            wan_image_in = gr.Image(
-                                label="Startbild für Image-to-Video",
+                            gr.Markdown("### ① Startbild & optional Endbild")
+                            h3_image_in = gr.Image(
+                                label="Startbild (First Frame)",
                                 type="pil",
                                 image_mode="RGB",
                                 sources=("upload", "clipboard"),
                             )
-                            gr.Markdown("### ② Bewegungs-Prompt")
-                            wan_prompt_in = gr.Textbox(
-                                label="Bewegungs- & Kamera-Prompt",
-                                info="Beschreibe ruhige, konkrete Bewegung + Kamerafahrt. Für natürliche Proportionen keine verstärkenden Größen-Wörter nutzen.",
+                            with gr.Accordion("Endbild (optional, First-Last-Frame)", open=False):
+                                h3_last_image_in = gr.Image(
+                                    label="Endbild (Last Frame, optional)",
+                                    type="pil",
+                                    image_mode="RGB",
+                                    sources=("upload", "clipboard"),
+                                )
+                            gr.Markdown("### ② Szene-, Bewegungs- & Audio-Prompt")
+                            h3_prompt_in = gr.Textbox(
+                                label="Video- & Kamera-Prompt",
+                                info="Beschreibe Szene, Kamerabewegung und Aktion präzise auf Englisch.",
                                 lines=4,
                                 placeholder="z. B. Subtle natural breathing, gentle head turn toward the camera, soft hair movement in a light breeze, slow cinematic dolly-in, natural realistic body proportions",
                             )
-                            gr.Markdown("### ③ Dauer, Auflösung & Seed")
+                            h3_audio_prompt_in = gr.Textbox(
+                                label="Audio-Prompt (optional, nativer H3-Stereo-Ton)",
+                                info="Beschreibe Sprache, Atem, Raumklang, Geräusche oder Musik auf Englisch.",
+                                lines=2,
+                                placeholder="z. B. Soft ambient room tone, quiet gentle breathing, subtle fabric rustle",
+                            )
+                            gr.Markdown("### ③ Dauer, Auflösung, Seitenverhältnis & Seed")
                             with gr.Row():
-                                wan_duration_in = gr.Slider(
-                                    label="Videodauer (Sekunden @ 16 FPS)",
-                                    info="Längere Clips (4–5 s) brauchen linear mehr Rechenzeit & VRAM; kürzere Clips (2.5–3.5 s) bleiben konsistenter zum Startbild.",
+                                h3_duration_in = gr.Slider(
+                                    label="Videodauer (Sekunden @ 24 FPS, 17k+5 Raster)",
+                                    info="Wird automatisch auf das H3-Raster (17k + 5 Frames @ 24 FPS, z. B. 5 s = 124 Frames) gerundet.",
                                     minimum=2.0,
-                                    maximum=5.0,
+                                    maximum=10.0,
                                     step=0.5,
                                     value=5.0,
                                 )
-                                wan_resolution_in = gr.Dropdown(
-                                    label="Video-Auflösung",
-                                    info="Auto 480p = schnell & stabil (~60–90 s). Auto 720p = deutlich schärfer, aber ca. 2.5–3× längere Laufzeit.",
-                                    choices=WAN_RES_CHOICES,
-                                    value=WAN_RES_AUTO_480P,
+                                h3_resolution_in = gr.Dropdown(
+                                    label="Auflösung",
+                                    info="480p = schnell & stabil. 720p = schärfer, aber deutlich längere Laufzeit.",
+                                    choices=H3_RES_CHOICES,
+                                    value=H3_RES_480P,
                                 )
-                                wan_seed_in = gr.Number(
+                                h3_aspect_in = gr.Dropdown(
+                                    label="Seitenverhältnis",
+                                    choices=H3_ASPECT_CHOICES,
+                                    value=H3_ASPECT_AUTO,
+                                )
+                                h3_seed_in = gr.Number(
                                     label="Seed (-1 = Zufall)",
-                                    info="Fester Seed wiederholt dieselbe Bewegung/Kamera für gezielte Prompt- oder Shift-Tests.",
+                                    info="Fester Seed wiederholt dieselbe Bewegung/Kamera für gezielte Tests.",
                                     value=-1,
                                     precision=0,
                                 )
-                            gr.Markdown("### ④ Wan 2.2 LoRAs & Feineinstellungen (optional)")
+                            gr.Markdown("### ④ Erweitert (Sampler, Steps & CFG)")
                             with gr.Accordion(
-                                "Wan 2.2 LoRAs (High-Noise & Low-Noise + Speed-LoRA / Erweitert)",
+                                "Erweitert (Steps, Sampler, Scheduler, CFG & Negativ-Prompt)",
                                 open=False,
                             ):
                                 with gr.Row():
-                                    wan_lightning_low_strength_in = gr.Slider(
-                                        label="LightX2V Speed-LoRA Stärke (Low-Noise-Pfad)",
-                                        info="Standard 0.60 statt 1.0, damit feine Hauttextur im Low-Noise-Pass nicht plattgebügelt wird (nur im Lightning-Modus aktiv).",
-                                        minimum=0.0,
-                                        maximum=1.5,
-                                        step=0.05,
-                                        value=init_low_speed,
-                                        scale=3,
+                                    h3_steps_in = gr.Slider(
+                                        label="Steps",
+                                        minimum=4,
+                                        maximum=40,
+                                        step=1,
+                                        value=H3_TURBO_STEPS,
                                     )
-                                    wan_refresh_btn = gr.Button(
-                                        "Wan-LoRAs aktualisieren",
-                                        scale=1,
+                                    h3_sampler_in = gr.Dropdown(
+                                        label="Sampler",
+                                        choices=H3_SAMPLER_CHOICES,
+                                        value=H3_TURBO_SAMPLER,
+                                        allow_custom_value=True,
                                     )
-                                gr.Markdown(
-                                    "ℹ️ **Wan-LoRAs aktualisieren** scannt `loras/wan22/high/` und `loras/wan22/low/` neu ein – kein Neustart nötig."
-                                )
-                                gr.Markdown(
-                                    "#### High-Noise LoRAs (`wan22/high/`, erste Steps: Bewegung/Physik/Anatomie — Summe ≤ 1.3)"
-                                )
-                                with gr.Row():
-                                    wan_lora_high_1_in = gr.Dropdown(
-                                        label="High LoRA 1",
-                                        choices=initial_wan_high_loras,
-                                        value=init_h_slots[0][0],
-                                        scale=3,
+                                    h3_scheduler_in = gr.Dropdown(
+                                        label="Scheduler",
+                                        choices=H3_SCHEDULER_CHOICES,
+                                        value=H3_TURBO_SCHEDULER,
+                                        allow_custom_value=True,
                                     )
-                                    wan_strength_high_1_in = gr.Slider(
-                                        label="Stärke H1",
-                                        minimum=0.0,
-                                        maximum=1.5,
-                                        step=0.05,
-                                        value=init_h_slots[0][1],
-                                        scale=2,
-                                    )
-                                with gr.Row():
-                                    wan_lora_high_2_in = gr.Dropdown(
-                                        label="High LoRA 2",
-                                        choices=initial_wan_high_loras,
-                                        value=init_h_slots[1][0],
-                                        scale=3,
-                                    )
-                                    wan_strength_high_2_in = gr.Slider(
-                                        label="Stärke H2",
-                                        minimum=0.0,
-                                        maximum=1.5,
-                                        step=0.05,
-                                        value=init_h_slots[1][1],
-                                        scale=2,
-                                    )
-                                with gr.Row():
-                                    wan_lora_high_3_in = gr.Dropdown(
-                                        label="High LoRA 3",
-                                        choices=initial_wan_high_loras,
-                                        value=init_h_slots[2][0],
-                                        scale=3,
-                                    )
-                                    wan_strength_high_3_in = gr.Slider(
-                                        label="Stärke H3",
-                                        minimum=0.0,
-                                        maximum=1.5,
-                                        step=0.05,
-                                        value=init_h_slots[2][1],
-                                        scale=2,
-                                    )
-                                gr.Markdown(
-                                    "#### Low-Noise LoRAs (`wan22/low/`, letzte Steps: Hauttextur/Feindetails — Summe ≤ 1.0)"
-                                )
-                                with gr.Row():
-                                    wan_lora_low_1_in = gr.Dropdown(
-                                        label="Low LoRA 1",
-                                        choices=initial_wan_low_loras,
-                                        value=init_l_slots[0][0],
-                                        scale=3,
-                                    )
-                                    wan_strength_low_1_in = gr.Slider(
-                                        label="Stärke L1",
-                                        minimum=0.0,
-                                        maximum=1.5,
-                                        step=0.05,
-                                        value=init_l_slots[0][1],
-                                        scale=2,
-                                    )
-                                with gr.Row():
-                                    wan_lora_low_2_in = gr.Dropdown(
-                                        label="Low LoRA 2",
-                                        choices=initial_wan_low_loras,
-                                        value=init_l_slots[1][0],
-                                        scale=3,
-                                    )
-                                    wan_strength_low_2_in = gr.Slider(
-                                        label="Stärke L2",
-                                        minimum=0.0,
-                                        maximum=1.5,
-                                        step=0.05,
-                                        value=init_l_slots[1][1],
-                                        scale=2,
-                                    )
-                                with gr.Row():
-                                    wan_lora_low_3_in = gr.Dropdown(
-                                        label="Low LoRA 3",
-                                        choices=initial_wan_low_loras,
-                                        value=init_l_slots[2][0],
-                                        scale=3,
-                                    )
-                                    wan_strength_low_3_in = gr.Slider(
-                                        label="Stärke L3",
-                                        minimum=0.0,
-                                        maximum=1.5,
-                                        step=0.05,
-                                        value=init_l_slots[2][1],
-                                        scale=2,
-                                    )
-                                wan_neg_prompt_in = gr.Textbox(
-                                    label="Negativ-Prompt (nur im 20-Step-Qualitätsmodus aktiv)",
-                                    info="Unterdrückt verzerrte Hände, übergroße Anatomie und Unschärfe (im 4-Step-Lightning-Modus bei CFG 1.0 wirkungslos).",
-                                    lines=2,
-                                    value=WAN_DEFAULT_NEG,
-                                )
-                                wan_shift_in = gr.Slider(
-                                    label="ModelSamplingSD3 Shift",
-                                    info="Niedriger (3.0–3.5) = bleibt enger an Startbild-Form & Proportionen, ruhigere Bewegung. Höher (5.0–8.0) = stärkere Bewegung, aber mehr Risiko für Form-/Größendrift.",
+                                h3_cfg_in = gr.Slider(
+                                    label="CFG Scale",
+                                    info="1.0 = BasicGuider / Standard. > 1.0 aktiviert den Negativ-Prompt und verdoppelt die Rechenzeit.",
                                     minimum=1.0,
-                                    maximum=12.0,
+                                    maximum=6.0,
                                     step=0.5,
-                                    value=WAN_DEFAULT_SHIFT,
+                                    value=H3_DEFAULT_CFG,
                                 )
-                            gr.Markdown("### ⑤ Video generieren")
+                                h3_neg_prompt_in = gr.Textbox(
+                                    label="Negativ-Prompt (nur aktiv bei CFG > 1.0)",
+                                    lines=2,
+                                    value="",
+                                )
+                            gr.Markdown("### ⑤ Video + Ton generieren")
                             with gr.Row():
-                                wan_run_btn = gr.Button(
-                                    "▶ Video generieren (Wan 2.2 I2V 14B)",
+                                h3_run_btn = gr.Button(
+                                    "▶ Video + Ton generieren (MiniMax H3 · 10Eros-Max)",
                                     variant="primary",
                                     scale=3,
                                 )
-                                wan_cancel_btn = gr.Button(
+                                h3_cancel_btn = gr.Button(
                                     "■ Sofort abbrechen",
                                     variant="stop",
                                     scale=1,
                                 )
                             gr.Markdown(
-                                "ℹ️ **▶ Video generieren** startet die Wan-2.2-Videoberechnung (MP4 H.264). "
-                                "**■ Sofort abbrechen** unterbricht den laufenden Video-Job sofort."
+                                "ℹ️ **GPU-Hinweis:** Empfohlen ist **RTX 5090 / RTX PRO 6000 (Blackwell, ≥ 32 GB VRAM)**; "
+                                "der `nvfp4`-Text-Encoder ist für Blackwell optimiert."
                             )
 
                     with gr.Column(scale=1):
@@ -4900,16 +4796,16 @@ def build_ui() -> gr.Blocks:
                             height=240,
                             visible=False,
                         )
-                        send_to_wan_btn = gr.Button(
-                            "Letztes Qwen-Bild → Wan 2.2 I2V übernehmen",
+                        send_to_video_btn = gr.Button(
+                            "Letztes Qwen-Bild → MiniMax H3 übernehmen",
                             variant="secondary",
                             visible=True,
                         )
                         gr.Markdown(
-                            "ℹ️ Übernimmt das zuletzt erzeugte Qwen-Bild direkt als Startbild für Wan 2.2, leert den VRAM und wechselt in den Video-Modus."
+                            "ℹ️ Übernimmt das zuletzt erzeugte Qwen-Bild direkt als Startbild für MiniMax H3, leert den VRAM und wechselt in den Video-Modus."
                         )
                         video_out = gr.Video(
-                            label="Generiertes Video (Wan 2.2 I2V 14B – H.264 MP4)",
+                            label="Generiertes Video (MiniMax H3 · 10Eros-Max – H.264 MP4 + Ton)",
                             height=560,
                             visible=False,
                         )
@@ -5018,11 +4914,11 @@ def build_ui() -> gr.Blocks:
             inputs=[model_select, active_model_state, qwen_mode_in],
             outputs=[
                 qwen_panel,
-                wan_panel,
+                h3_panel,
                 latest_result_out,
                 result_out,
                 qwen_mask_preview_out,
-                send_to_wan_btn,
+                send_to_video_btn,
                 video_out,
                 active_model_state,
                 status_out,
@@ -5050,49 +4946,27 @@ def build_ui() -> gr.Blocks:
             inputs=[qwen_lora_1_in, qwen_lora_2_in],
             outputs=[qwen_lora_1_in, qwen_lora_2_in],
         )
-        wan_slot_components = [
-            wan_lora_high_1_in,
-            wan_strength_high_1_in,
-            wan_lora_high_2_in,
-            wan_strength_high_2_in,
-            wan_lora_high_3_in,
-            wan_strength_high_3_in,
-            wan_lora_low_1_in,
-            wan_strength_low_1_in,
-            wan_lora_low_2_in,
-            wan_strength_low_2_in,
-            wan_lora_low_3_in,
-            wan_strength_low_3_in,
-        ]
-        wan_dropdown_components = [
-            wan_lora_high_1_in,
-            wan_lora_high_2_in,
-            wan_lora_high_3_in,
-            wan_lora_low_1_in,
-            wan_lora_low_2_in,
-            wan_lora_low_3_in,
-        ]
-        wan_refresh_btn.click(
-            fn=refresh_wan_loras,
-            inputs=wan_dropdown_components,
-            outputs=wan_dropdown_components,
-        )
-        wan_preset_in.change(
-            fn=apply_wan_preset,
-            inputs=[wan_preset_in],
-            outputs=[
-                *wan_slot_components,
-                wan_lightning_low_strength_in,
-                wan_trigger_info_md,
-                status_out,
-            ],
-        )
-        for comp in wan_slot_components:
-            comp.change(
-                fn=format_wan_trigger_info,
-                inputs=wan_slot_components,
-                outputs=[wan_trigger_info_md],
+        def on_h3_variant_change(variant: str) -> tuple[Any, Any, Any, str]:
+            if variant == H3_VARIANT_QUALITY:
+                return (
+                    gr.update(value=H3_QUALITY_STEPS),
+                    gr.update(value=H3_QUALITY_SAMPLER),
+                    gr.update(value=H3_QUALITY_SCHEDULER),
+                    "MiniMax H3 Modus: Qualität (ohne Turbo, 20 Steps, res_multistep/simple)",
+                )
+            return (
+                gr.update(value=H3_TURBO_STEPS),
+                gr.update(value=H3_TURBO_SAMPLER),
+                gr.update(value=H3_TURBO_SCHEDULER),
+                "MiniMax H3 Modus: Turbo (8 Steps, euler/simple)",
             )
+
+        h3_variant_in.input(
+            fn=on_h3_variant_change,
+            inputs=[h3_variant_in],
+            outputs=[h3_steps_in, h3_sampler_in, h3_scheduler_in, status_out],
+            queue=False,
+        )
         qwen_preset_outputs = [
             qwen_lora_1_in,
             qwen_strength_1_in,
@@ -5280,41 +5154,45 @@ def build_ui() -> gr.Blocks:
             outputs=[status_out],
             queue=False,
         )
-        send_to_wan_btn.click(
-            fn=send_qwen_image_to_wan,
+        send_to_video_btn.click(
+            fn=send_qwen_image_to_video,
             inputs=[last_qwen_image_state],
             outputs=[
                 model_select,
-                wan_image_in,
+                h3_image_in,
                 qwen_panel,
-                wan_panel,
+                h3_panel,
                 latest_result_out,
                 result_out,
                 qwen_mask_preview_out,
-                send_to_wan_btn,
+                send_to_video_btn,
                 video_out,
                 active_model_state,
                 status_out,
             ],
         )
-        wan_run_btn.click(
-            fn=run_wan_i2v,
+        h3_run_btn.click(
+            fn=run_h3_i2v,
             inputs=[
-                wan_image_in,
-                wan_prompt_in,
-                wan_neg_prompt_in,
-                wan_mode_in,
-                wan_duration_in,
-                wan_resolution_in,
-                wan_seed_in,
-                wan_shift_in,
-                wan_lightning_low_strength_in,
-                *wan_slot_components,
+                h3_image_in,
+                h3_last_image_in,
+                h3_prompt_in,
+                h3_audio_prompt_in,
+                h3_neg_prompt_in,
+                h3_variant_in,
+                h3_duration_in,
+                h3_resolution_in,
+                h3_aspect_in,
+                h3_steps_in,
+                h3_cfg_in,
+                h3_sampler_in,
+                h3_scheduler_in,
+                h3_seed_in,
                 session_id_state,
             ],
             outputs=[video_out, progress_html_out, status_out],
         )
-        wan_cancel_btn.click(
+        h3_cancel_btn.click(
             fn=request_cancel,
             inputs=[session_id_state],
             outputs=[status_out],

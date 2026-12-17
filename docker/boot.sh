@@ -26,8 +26,7 @@ mkdir -p \
   "${WORKSPACE_DIR}/ComfyUI/models/diffusion_models" \
   "${WORKSPACE_DIR}/ComfyUI/models/text_encoders" \
   "${WORKSPACE_DIR}/ComfyUI/models/vae" \
-  "${WORKSPACE_DIR}/ComfyUI/models/loras/wan22/high" \
-  "${WORKSPACE_DIR}/ComfyUI/models/loras/wan22/low" \
+  "${WORKSPACE_DIR}/ComfyUI/models/loras" \
   "${WORKSPACE_DIR}/ComfyUI/models/LLM" \
   "${WORKSPACE_DIR}/ComfyUI/models/sam2" \
   "${WORKSPACE_DIR}/output" \
@@ -76,7 +75,6 @@ export COMFYUI_URL="http://127.0.0.1:${COMFYUI_PORT}"
 export LORAS_DIR="${WORKSPACE_DIR}/ComfyUI/models/loras"
 export DIFFUSION_MODELS_DIR="${WORKSPACE_DIR}/ComfyUI/models/diffusion_models"
 export QWEN_WORKFLOW_PATH="/opt/app/workflows/qwen_21_edit_api.json"
-export WAN_WORKFLOW_PATH="/opt/app/workflows/wan22_i2v_api.json"
 export WORKFLOW_PATH="/opt/app/workflows/qwen_21_edit_api.json"
 export GRADIO_HOST
 export GRADIO_PORT

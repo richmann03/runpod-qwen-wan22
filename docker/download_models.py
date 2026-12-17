@@ -1,4 +1,4 @@
-"""Auto-download Qwen-Image-2.1, Wan 2.2 I2V 14B FP8, and curated Civitai LoRAs to /workspace."""
+"""Auto-download Qwen-Image-2.1 and MiniMax H3 (10Eros-Max v1.0) models to /workspace."""
 
 from __future__ import annotations
 
@@ -14,6 +14,14 @@ WORKSPACE_DIR = Path(os.environ.get("WORKSPACE_DIR", "/workspace"))
 MODELS_DIR = WORKSPACE_DIR / "ComfyUI" / "models"
 DL_TMP_DIR = WORKSPACE_DIR / ".cache" / "dl_tmp"
 MIN_BYTES = 10 * 1024 * 1024  # 10 MB sanity floor
+
+KNOWN_SIZES: dict[str, int] = {
+    "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors": 22893198448,
+    "10Eros_Max_raw_v1.0_ref2va_int8.safetensors": 20197375416,
+    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": 15687142551,
+    "minimax_h3_video_vae_fp16.safetensors": 5207808496,
+    "minimax_h3_audio_vae_fp32.safetensors": 605254808,
+}
 
 HF_ASSETS_QWEN: list[tuple[str, str, str, str]] = [
     (
@@ -57,65 +65,39 @@ HF_ASSETS_QWEN_INT8: list[tuple[str, str, str, str]] = [
     ),
 ]
 
-HF_ASSETS_WAN22: list[tuple[str, str, str, str]] = [
+HF_ASSETS_H3: list[tuple[str, str, str, str]] = [
     (
-        "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-        "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
-        "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+        "TenStrip/10Eros-Max",
+        "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors",
+        "diffusion_models/10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors",
         "",
     ),
     (
-        "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-        "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
-        "diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
+        "Comfy-Org/MiniMax-H3",
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
         "",
     ),
     (
-        "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-        "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-        "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "Comfy-Org/MiniMax-H3",
+        "minimax_h3_video_vae_fp16.safetensors",
+        "vae/minimax_h3_video_vae_fp16.safetensors",
         "",
     ),
     (
-        "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-        "wan_2.1_vae.safetensors",
-        "vae/wan_2.1_vae.safetensors",
-        "",
-    ),
-    (
-        "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-        "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
-        "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
-        "",
-    ),
-    (
-        "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-        "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
-        "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+        "Comfy-Org/MiniMax-H3",
+        "minimax_h3_audio_vae_fp32.safetensors",
+        "vae/minimax_h3_audio_vae_fp32.safetensors",
         "",
     ),
 ]
 
-CIVITAI_WAN22_LORAS: list[tuple[str, str]] = [
+HF_ASSETS_H3_RAW: list[tuple[str, str, str, str]] = [
     (
-        "loras/wan22/high/DR34ML4Y_I2V_14B_HIGH_V2.safetensors",
-        "https://civitai.com/api/download/models/2553151",
-    ),
-    (
-        "loras/wan22/low/DR34ML4Y_I2V_14B_LOW_V2.safetensors",
-        "https://civitai.com/api/download/models/2553271",
-    ),
-    (
-        "loras/wan22/high/BounceHighWan2_2.safetensors",
-        "https://civitai.com/api/download/models/2191217",
-    ),
-    (
-        "loras/wan22/low/Wan2.2-I2V-Low-MysticXXX.safetensors",
-        "https://civitai.com/api/download/models/2300349",
-    ),
-    (
-        "loras/wan22/low/W25_Realistic_I2V_LOW_v2.safetensors",
-        "https://civitai.com/api/download/models/2272164?fileId=2164208",
+        "TenStrip/10Eros-Max",
+        "10Eros_Max_raw_v1.0_ref2va_int8.safetensors",
+        "diffusion_models/10Eros_Max_raw_v1.0_ref2va_int8.safetensors",
+        "",
     ),
 ]
 
@@ -166,7 +148,9 @@ def download_hf_file(
     if not dest_path.parent.is_dir():
         raise FileNotFoundError(f"Destination directory missing: {dest_path.parent}")
 
-    if dest_path.is_file() and dest_path.stat().st_size >= MIN_BYTES:
+    expected_bytes = KNOWN_SIZES.get(wanted_filename)
+    min_ok_bytes = int(expected_bytes * 0.98) if expected_bytes else MIN_BYTES
+    if dest_path.is_file() and dest_path.stat().st_size >= min_ok_bytes:
         log(f"SKIP (exists, {dest_path.stat().st_size} bytes): {dest_path}")
         return
 
@@ -200,7 +184,7 @@ def download_hf_file(
             check=False,
         )
         staged_file = stage_dir / repo_path
-        if proc.returncode == 0 and staged_file.is_file() and staged_file.stat().st_size >= MIN_BYTES:
+        if proc.returncode == 0 and staged_file.is_file() and staged_file.stat().st_size >= min_ok_bytes:
             shutil.move(str(staged_file), str(part_path))
             os.replace(part_path, dest_path)
             downloaded = True
@@ -217,68 +201,13 @@ def download_hf_file(
             cmd.extend(["-H", f"Authorization: Bearer {hf_token}"])
         cmd.extend([url, "-o", str(part_path)])
         proc = subprocess.run(cmd, check=False)
-        if proc.returncode != 0 or not part_path.is_file() or part_path.stat().st_size < MIN_BYTES:
+        if proc.returncode != 0 or not part_path.is_file() or part_path.stat().st_size < min_ok_bytes:
             if part_path.exists():
                 part_path.unlink()
             raise RuntimeError(f"Download failed for {repo_id}/{repo_path}")
         os.replace(part_path, dest_path)
 
     log(f"Saved {dest_path} ({dest_path.stat().st_size} bytes)")
-
-
-def download_civitai_file(dest_path: Path, base_url: str, api_key: str) -> None:
-    if not dest_path.parent.is_dir():
-        raise FileNotFoundError(f"Destination directory missing: {dest_path.parent}")
-
-    if dest_path.is_file() and dest_path.stat().st_size >= MIN_BYTES:
-        log(f"SKIP (exists, {dest_path.stat().st_size} bytes): {dest_path}")
-        return
-
-    sep = "&" if "?" in base_url else "?"
-    auth_url = f"{base_url}{sep}token={api_key}"
-    part_path = Path(f"{dest_path}.part")
-    if part_path.exists():
-        part_path.unlink()
-
-    log(f"Downloading Civitai LoRA -> {dest_path}")
-    proc = subprocess.run(
-        [
-            "curl",
-            "-fL",
-            "--silent",
-            "--show-error",
-            "--retry",
-            "3",
-            "--retry-delay",
-            "5",
-            "--connect-timeout",
-            "30",
-            "-o",
-            str(part_path),
-            auth_url,
-        ],
-        check=False,
-    )
-    if proc.returncode != 0 or not part_path.is_file():
-        if part_path.exists():
-            part_path.unlink()
-        raise RuntimeError(f"Civitai download failed for {dest_path.name}")
-
-    sz = part_path.stat().st_size
-    if sz < MIN_BYTES:
-        part_path.unlink()
-        raise RuntimeError(f"Downloaded file too small ({sz} bytes) for {dest_path.name}")
-
-    with part_path.open("rb") as fh:
-        head = fh.read(64).lstrip(b"\x00 \t\r\n")
-    if head.startswith(b"<"):
-        part_path.unlink()
-        raise RuntimeError(
-            f"Civitai returned HTML instead of safetensors for {dest_path.name} (check CIVITAI_API_KEY)"
-        )
-
-    os.replace(part_path, dest_path)
-    log(f"Saved {dest_path} ({sz} bytes)")
 
 
 def main() -> int:
@@ -291,8 +220,6 @@ def main() -> int:
         "text_encoders",
         "vae",
         "loras",
-        "loras/wan22/high",
-        "loras/wan22/low",
     ):
         (MODELS_DIR / sub).mkdir(parents=True, exist_ok=True)
     DL_TMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -302,19 +229,13 @@ def main() -> int:
         hf_jobs.extend(HF_ASSETS_QWEN)
         if is_enabled("DOWNLOAD_QWEN_INT8", "1"):
             hf_jobs.extend(HF_ASSETS_QWEN_INT8)
-    if is_enabled("DOWNLOAD_WAN22", "1"):
-        hf_jobs.extend(HF_ASSETS_WAN22)
+    if is_enabled("DOWNLOAD_H3", "1"):
+        hf_jobs.extend(HF_ASSETS_H3)
+        if is_enabled("DOWNLOAD_H3_RAW", "1"):
+            hf_jobs.extend(HF_ASSETS_H3_RAW)
 
     for repo_id, wanted, rel_dest, hint in hf_jobs:
         download_hf_file(repo_id, wanted, MODELS_DIR / rel_dest, hint)
-
-    if is_enabled("DOWNLOAD_CIVITAI_LORAS", "1"):
-        civitai_key = os.environ.get("CIVITAI_API_KEY", "").strip()
-        if not civitai_key:
-            log("WARN: CIVITAI_API_KEY not set; skipping 5 curated Wan 2.2 Civitai LoRAs.")
-        else:
-            for rel_dest, base_url in CIVITAI_WAN22_LORAS:
-                download_civitai_file(MODELS_DIR / rel_dest, base_url, civitai_key)
 
     shutil.rmtree(DL_TMP_DIR, ignore_errors=True)
     DL_TMP_DIR.mkdir(parents=True, exist_ok=True)

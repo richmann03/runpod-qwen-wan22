@@ -1,8 +1,8 @@
-# Runpod Qwen-Image-2.1 & Wan 2.2 I2V 14B Studio
+# Runpod Qwen-Image-2.1 & MiniMax H3 · 10Eros-Max Studio
 
 Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit ComfyUI + Gradio-Web-UI für:
 1. **Qwen-Image-2.1** (fotorealistisches Bild-Editing, integriertes Inpainting per Prompt via Florence-2 + SAM2 sowie manuelles Inpainting per Pinsel/Masken-Upload, Multi-Referenz-Editing und Text-to-Image, BF16 & INT8, inkl. Uncensored Omni LoRA & 8-Step Turbo LoRA)
-2. **Wan 2.2 I2V 14B FP8** (Image-to-Video mit 4-Step Lightning-Modus oder 20-Step Qualitätsmodus, direkter 1-Klick-Übergabe aus Qwen-Image-2.1, 5 kuratierten Anatomie-/Physik-/Realismus-LoRAs und H.264-MP4-Ausgabe)
+2. **MiniMax H3 · 10Eros-Max v1.0** (Image-to-Video + nativer Stereo-Ton mit **⚡ Turbo** (`10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ`, 8 Steps) und **🎬 Qualität** (`10Eros_Max_raw_v1.0_ref2va_int8`, 20 Steps ohne Turbo), optionalem First-Last-Frame-Endbild, direkter 1-Klick-Übergabe aus Qwen-Image-2.1 und H.264-MP4-Ausgabe)
 
 ---
 
@@ -10,23 +10,23 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 
 | Ressource | Name | ID | Konfiguration | Kosten |
 | --- | --- | --- | --- | --- |
-| **Custom Template** | `qwen-wan22-auto` | `7p1u24a455` | Image `ghcr.io/richmann03/runpod-qwen-wan22:v1`, Container-Disk `120 GB`, Mounts `{}`, CUDA `12.8–13.2`, Ports `7860/http`, `8188/http`, `8888/http`, `22/tcp`, `startJupyter: true`, `startSsh: true`, Env `CIVITAI_API_KEY={{ RUNPOD_SECRET_CIVITAI_API_KEY }}`, `HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}` | `$0.00` *(Disk beim laufenden Pod `~$0.017/hr`)* |
+| **Custom Template** | `qwen-wan22-auto` | `7p1u24a455` | Image `ghcr.io/richmann03/runpod-qwen-wan22:v2`, Container-Disk `160 GB`, Mounts `{}`, CUDA `12.8–13.2`, Ports `7860/http`, `8188/http`, `8888/http`, `22/tcp`, `startJupyter: true`, `startSsh: true`, Env `CIVITAI_API_KEY={{ RUNPOD_SECRET_CIVITAI_API_KEY }}`, `HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}` | `$0.00` *(Disk beim laufenden Pod `~$0.022/hr`)* |
 | **Account Secrets** | `CIVITAI_API_KEY`, `HF_TOKEN` | `00d0rqg54r`, `i7feupoosi` | Verschlüsselte Runpod-Secrets für automatische Downloads | `$0.00` |
 | **Network Volumes** | — | — | Keine benötigt (`$0.00/Monat` Fixkosten) | `$0.00/Mo` |
 
 ### Pod selbstständig im Browser starten (`https://console.runpod.io`)
 1. **Pods → Deploy** öffnen (`Network Volume` leer lassen).
 2. Oben auf **Change Template → My templates → `qwen-wan22-auto` (`7p1u24a455`)** umstellen.
-3. **Beliebige GPU ≥ 32 GB VRAM** in einem beliebigen Data Center wählen. `Total disk: 120 GB` ist bereits vorkonfiguriert.
+3. **Beliebige GPU ≥ 32 GB VRAM** in einem beliebigen Data Center wählen (empfohlen: **`RTX 5090`** oder `RTX PRO 6000` Blackwell, da der `nvfp4`-Text-Encoder von MiniMax H3 für Blackwell optimiert ist). `Total disk: 160 GB` ist bereits vorkonfiguriert.
    - **Günstig (Basis):** `NVIDIA A40` (`48 GB`, ~$0.59/hr Secure / ~$0.35/hr Community).
-   - **Deutlich schneller:** `NVIDIA L40` (`48 GB`, ~$0.82/hr Secure), `NVIDIA L40S` / `RTX 6000 Ada` (`48 GB`, ~$1.09/hr Secure) oder **`RTX 5090`** (`32 GB`, ~$1.39/hr Secure / ~$0.69/hr Community, bestes Tempo/€).
+   - **Empfohlen (Blackwell / Speed):** **`RTX 5090`** (`32 GB`, ~$1.39/hr Secure / ~$0.69/hr Community, bestes Tempo/€) oder `NVIDIA L40S` / `RTX 6000 Ada` (`48 GB`).
 4. **Deploy Pod** klicken.
-5. **Gesamtstartzeit ca. 4–8 Minuten** (1–3 Min. Image-Pull & Container-Boot, 3–5 Min. automatischer Modell-Download nach `/workspace/ComfyUI/models/`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`). Beim allerersten Einsatz der Auto-Maske auf einem frischen Pod werden Florence-2 und SAM2 einmalig nachgeladen (+20–40 Sek.).
+5. **Gesamtstartzeit ca. 10–15 Minuten** (1–3 Min. Image-Pull & Container-Boot, automatischer Download von ca. 98 GB nach `/workspace/ComfyUI/models/` — Fortschritt in `/workspace/logs/download.log`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`). Beim allerersten Einsatz der Auto-Maske auf einem frischen Pod werden Florence-2 und SAM2 einmalig nachgeladen (+20–40 Sek.).
 6. Im Pod auf **Connect** klicken:
    - **Port `7860` (HTTP):** Gradio Studio Web-UI *(während des Modell-Downloads zunächst `502`, nach Abschluss einfach `F5` drücken)*
    - **Port `8188` (HTTP):** ComfyUI direkt
    - **Port `8888` (HTTP):** JupyterLab (z. B. zum Herunterladen aus `/workspace/output` oder Hochladen eigener LoRAs)
-7. **Terminate statt Stop:** Da bewusst kein Network Volume (`mounts: {}`) verwendet wird, setzt **Stop** die `120 GB` Container-Disk ohnehin zurück und bindet den Pod fest an eine einzelne Host-GPU. Nach der Nutzung gewünschte Outputs herunterladen und den Pod über **Pods → Terminate** beenden → laufende Kosten stoppen sofort auf **`$0.00/hr`** und **`$0.00/Monat`**.
+7. **Terminate statt Stop:** Da bewusst kein Network Volume (`mounts: {}`) verwendet wird, setzt **Stop** die `160 GB` Container-Disk ohnehin zurück und bindet den Pod fest an eine einzelne Host-GPU. Nach der Nutzung gewünschte Outputs herunterladen und den Pod über **Pods → Terminate** beenden → laufende Kosten stoppen sofort auf **`$0.00/hr`** und **`$0.00/Monat`**.
 
 ---
 
@@ -35,13 +35,11 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | Lokal (`runpod-flux-inpaint/`) | Im Container (`/opt/` & `/workspace/`) | Zweck |
 | --- | --- | --- |
 | `Dockerfile` / `.dockerignore` | `/opt/uv`, `/opt/python`, `/opt/venv`, `/opt/ComfyUI` | Python `3.11`, `torch 2.11+cu128`, ComfyUI, `ComfyUI-Manager`, `rgthree-comfy`, `ComfyUI-Florence2`, `ComfyUI-segment-anything-2` |
-| `.github/workflows/build-image.yml` | — | Baut automatisch `ghcr.io/richmann03/runpod-qwen-wan22:v1` (`linux/amd64`) bei Push auf `main` |
+| `.github/workflows/build-image.yml` | — | Baut automatisch `ghcr.io/richmann03/runpod-qwen-wan22:v2` (`linux/amd64`) bei Push auf `main` |
 | `docker/entrypoint.sh` & `docker/boot.sh` | `/opt/app/entrypoint.sh`, `/opt/app/boot.sh` | Startet SSH/Jupyter (`/start.sh`), legt `/workspace/ComfyUI/models/{...,LLM,sam2}` an, verlinkt `/opt/ComfyUI/{models,output,input}` → `/workspace/`, startet Auto-Download, ComfyUI (`8188`) & Gradio (`7860`) |
-| `docker/download_models.py` | `/opt/app/download_models.py` | Atomarer Download der HF-Modelle & 5 Civitai-LoRAs (abschaltbar per `DOWNLOAD_QWEN=0` / `DOWNLOAD_WAN22=0` / `DOWNLOAD_CIVITAI_LORAS=0`) |
-| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): drei Tabs (**Studio (Generierung)**, **Output-Viewer (Live)** für `/workspace/output` alle 5 s ohne Queue-Blockade, **Hilfe & Anleitung** mit Erklärungen für alle Knöpfe & Regler), geführte Schritt-für-Schritt-UI (①–⑥), Modell-Umschalter (`Qwen-Image-2.1` & `Wan 2.2 I2V 14B`), globaler & modellspezifischer Sofort-Abbruch (`POST /interrupt` + `POST /queue {"clear": true}`), VRAM-`/free`, `Denoising Strength`-Regler (Edit/Img2Img), Presets `Turbo`, `turbonu`, `nacktscanner`, `nacktscanner quality`, `Quality Breast more real sag`, `transbikini` & `Max-Qualität`, Bulk-Stapelverarbeitung (inkl. ZIP-Download), integriertes Prompt-Inpainting (Florence-2/SAM2-Auto-Maske + Vorschau) & manuelles Inpainting (eigener leichter Canvas-Masken-Editor max. 1024 px – kein Upload während des Malens, inkl. Zoom/Pan per Mausrad/+−/✋ & **⛶ Vollbildmodus** / `Esc` mit Vollauflösungs-Original aus `<image1>` / binäre Maske), `delete_cache=(1800, 3600)`, Live-Fortschrittsbalken + ETA (`/ws`), direkte PNG-Ergebnisansicht, Qwen→Wan-Übergabe |
+| `docker/download_models.py` | `/opt/app/download_models.py` | Atomarer HF-Download für Qwen-Image-2.1 & MiniMax H3 (abschaltbar per `DOWNLOAD_QWEN=0` / `DOWNLOAD_H3=0` / `DOWNLOAD_H3_RAW=0`) |
+| `webui/app.py` | `/opt/app/webui/app.py` | Gradio Web-UI (Port `7860`): drei Tabs (**Studio (Generierung)**, **Output-Viewer (Live)** für `/workspace/output` alle 5 s ohne Queue-Blockade, **Hilfe & Anleitung** mit Erklärungen für alle Knöpfe & Regler), geführte Schritt-für-Schritt-UI, Modell-Umschalter (`Qwen-Image-2.1` & `MiniMax H3 · 10Eros-Max` inkl. **⚡ Turbo** & **🎬 Qualität**), globaler & modellspezifischer Sofort-Abbruch (`POST /interrupt` + `POST /queue {"clear": true}`), VRAM-`/free`, `Denoising Strength`-Regler, Presets, Bulk-Stapelverarbeitung, integriertes Prompt-/Manuelles Inpainting, Live-Fortschrittsbalken + ETA (`/ws`), Qwen→H3-Übergabe |
 | `workflows/qwen_21_edit_api.json` | `/opt/app/workflows/qwen_21_edit_api.json` | ComfyUI-API-Workflow für Qwen-Image-2.1 (Basis für Edit, T2I & Inpainting) |
-| `workflows/wan22_i2v_api.json` | `/opt/app/workflows/wan22_i2v_api.json` | ComfyUI-API-Workflow für Wan 2.2 I2V 14B |
-| `docs/wan22_loras_installed.md` | — | Übersicht & Stärke-Budgets der 5 kuratierten Wan-2.2-LoRAs |
 | `docs/qwen21_nodes_filtered.json` | — | Gefilterte `/object_info`-Node-Schemas (Qwen) |
 | — | `/workspace/logs/` | `start.log`, `download.log`, `comfyui.log`, `webui.log`, `*.pid` |
 
@@ -49,7 +47,7 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 
 ## 3. Installierte Modelle (`/workspace/ComfyUI/models/`)
 
-### Qwen-Image-2.1 (~31 GB)
+### Qwen-Image-2.1 (~32.9 GB)
 | Ordner | Datei | Größe | Quelle (Hugging Face) |
 | --- | --- | ---: | --- |
 | `diffusion_models/` | `qwen_image_2.1_bf16.safetensors` | 14.23 GB | `Comfy-Org/Qwen-Image-2.1` |
@@ -59,18 +57,14 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | `loras/` | `chatrlabs-omni-lora-v0.1-bf16.safetensors` | 0.67 GB | `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` |
 | `loras/` | `chatrlabs-omni-turbo-8step-fp32.safetensors` | 0.67 GB | `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` |
 
-### Wan 2.2 I2V 14B FP8 (~38 GB)
+### MiniMax H3 · 10Eros-Max v1.0 (~64.6 GB)
 | Ordner | Datei | Größe | Quelle (Hugging Face) |
 | --- | --- | ---: | --- |
-| `diffusion_models/` | `wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors` | 14.29 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
-| `diffusion_models/` | `wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors` | 14.29 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
-| `text_encoders/` | `umt5_xxl_fp8_e4m3fn_scaled.safetensors` | 6.74 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
-| `vae/` | `wan_2.1_vae.safetensors` | 0.25 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
-| `loras/` | `wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors` | 1.23 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
-| `loras/` | `wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors` | 1.23 GB | `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` |
-
-### 5 kuratierte Wan-2.2-Civitai-LoRAs (`loras/wan22/{high,low}/`)
-Werden über `CIVITAI_API_KEY` automatisch nach `/workspace/ComfyUI/models/loras/wan22/` geladen: `DR34ML4Y_I2V_14B_HIGH_V2`, `BounceHighWan2_2`, `DR34ML4Y_I2V_14B_LOW_V2`, `Wan2.2-I2V-Low-MysticXXX` und `W25_Realistic_I2V_LOW_v2` (Details & Stärke-Budgets in [`docs/wan22_loras_installed.md`](docs/wan22_loras_installed.md)).
+| `diffusion_models/` | `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` | 22.89 GB | `TenStrip/10Eros-Max` |
+| `diffusion_models/` | `10Eros_Max_raw_v1.0_ref2va_int8.safetensors` | 20.20 GB | `TenStrip/10Eros-Max` |
+| `text_encoders/` | `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` | 15.69 GB | `Comfy-Org/MiniMax-H3` |
+| `vae/` | `minimax_h3_video_vae_fp16.safetensors` | 5.21 GB | `Comfy-Org/MiniMax-H3` |
+| `vae/` | `minimax_h3_audio_vae_fp32.safetensors` | 0.61 GB | `Comfy-Org/MiniMax-H3` |
 
 ### Auto-Masking (On-Demand beim ersten Auto-Maske-Lauf)
 Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/ComfyUI/models/` geladen:
@@ -82,7 +76,7 @@ Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/Comf
 ## 4. Workflows, Presets & Settings
 
 ### VRAM-Management (24-GB- & 32-GB-sicher)
-- Bei jedem Wechsel zwischen **Qwen-Image-2.1** und **Wan 2.2 I2V** sowie zwischen **BF16** und **INT8** ruft `webui/app.py` automatisch `POST http://127.0.0.1:8188/free` mit `{"unload_models": true, "free_memory": true}` auf.
+- Bei jedem Wechsel zwischen **Qwen-Image-2.1** und **MiniMax H3 · 10Eros-Max** sowie zwischen **BF16** und **INT8** ruft `webui/app.py` automatisch `POST http://127.0.0.1:8188/free` mit `{"unload_models": true, "free_memory": true}` auf.
 - Qwen-LoRAs laufen mit `strength_clip = 0.0`, damit der 9-GB-Qwen3-VL-Encoder nicht im RAM/VRAM dupliziert wird.
 
 ### Qwen-Image-2.1 (`workflows/qwen_21_edit_api.json`)
@@ -111,7 +105,7 @@ Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umscha
 - **Masken-Regler:** **`Mask Blur (px)`** (`0–32`, Standard `16`) für weiche Übergänge und **`Mask Grow (px)`** (`0–24`, Standard `8`) zur Maskenerweiterung vor dem Feathering.
 - **Tab `Hilfe & Anleitung`:** Integrierte Übersicht zu Schnellstart, den drei Modi, jedem einzelnen Knopf und den wichtigsten Reglern.
 
-- **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi. Alle **Sofort abbrechen**-Buttons (Qwen-Image-2.1, Wan 2.2 I2V) sowie der globale Button **`Sofort stoppen (ComfyUI)`** in der Kopfleiste unterbrechen laufende ComfyUI-Generierungen direkt im aktuellen Step via `POST /interrupt` + `POST /queue {"clear": true}` (bereits fertige Bilder einer Serie bleiben erhalten).
+- **UI & Monitoring:** Direkte PNG-Einzelbildansicht (**Aktuelles Ergebnis**) über der Galerie sowie Live-Fortschrittsbalken inkl. ETA über ComfyUI-WebSocket (`/ws`) für alle Modi. Alle **Sofort abbrechen**-Buttons (Qwen-Image-2.1, MiniMax H3) sowie der globale Button **`Sofort stoppen (ComfyUI)`** in der Kopfleiste unterbrechen laufende ComfyUI-Generierungen direkt im aktuellen Step via `POST /interrupt` + `POST /queue {"clear": true}` (bereits fertige Bilder einer Serie bleiben erhalten).
 - **Tab `Output-Viewer (Live)` (Port `7860`, kein extra Port nötig):** Zeigt live alle Bilder und Videos aus `/workspace/output` (neueste zuerst, automatischer flackerfreier 5-Sekunden-Refresh via `queue=False`). Funktioniert auch **während** laufender Generierungen im selben oder einem zweiten Browser-Tab auf Port `7860` — inkl. Dateinamen-/Ordner-Filter, Anzeige-Limit (`24/50/100/200/Alle`), Klick-Großansicht mit Auflösung/Dateigröße/Zeitstempel, MP4/WebM-Video-Vorschau und ZIP-Download der angezeigten Bilder (`allowed_paths=[str(OUTPUT_DIR)]`).
 
 ### Praxis-Tipps: Geschwindigkeit & Körperproportionen
@@ -124,16 +118,13 @@ Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umscha
   - Im Modus **Max-Qualität** (`CFG 2.5–3.5`, `CFGNorm 1.0`) arbeiten, damit der Negativ-Prompt aktiv bleibt (`exaggerated proportions, oversized anatomy, enlarged breasts, altered body shape, ...`).
   - Im Änderungs-Prompt explizit auf `<image1>` verankern (`keeping the exact same slim body silhouette, exact original natural body proportions, do not enlarge any body parts`) oder den integrierten Inpainting-Modus (`Inpainting per Prompt` oder `Manuelles Inpainting`) nutzen, um den Bereich außerhalb der Maske unverändert zu halten.
 
-### Wan 2.2 I2V 14B (`workflows/wan22_i2v_api.json`)
-- **Node-Kette (Dual-Expert MoE):**
-  - High-Noise-Pfad: `UNETLoader (high_noise)` → optional `LoraLoaderModelOnly (lightning_high)` → optional Zusatz-LoRA → `ModelSamplingSD3 (shift=5.0)` → `KSamplerAdvanced` Pass 1 (`add_noise=enable`, `return_with_leftover_noise=enable`)
-  - Low-Noise-Pfad: `UNETLoader (low_noise)` → optional `LoraLoaderModelOnly (lightning_low)` → optional Zusatz-LoRA → `ModelSamplingSD3 (shift=5.0)` → `KSamplerAdvanced` Pass 2 (`add_noise=disable`, `return_with_leftover_noise=disable`)
-  - Video-Ausgabe: `WanImageToVideo` → `VAEDecode` → `CreateVideo (16 FPS)` → `SaveVideo` (`format: "mp4"`, `format.codec: "h264"`).
+### MiniMax H3 · 10Eros-Max v1.0 (dynamischer Graph gegen `/object_info`)
+- **Node-Kette:** `UNETLoader` → `CLIPLoader (type: "minimax")` + `VAELoader` (Video & Audio) + `LoadImage` (Startbild & optional Endbild) → `MiniMaxH3ImageToVideo` → `BasicGuider` (`CFG = 1.0`, oder `CFGGuider` + `CLIPTextEncode` bei `CFG > 1.0`) → `RandomNoise` / `KSamplerSelect` / `BasicScheduler` → `SamplerCustomAdvanced` → `VAEDecode` + `VAEDecodeAudio` → `CreateVideo (24 FPS)` → `SaveVideo` (`format: "mp4"`, `format.codec: "h264"`).
 - **Modi in der Web-UI:**
-  - **Lightning 4-Step (Standard):** `4 Steps` (Split `0→2` / `2→4`), `CFG 1.0`, ~60–90 s pro 5-Sekunden-Clip.
-  - **Qualität 20-Step:** ohne Lightning-LoRAs, `20 Steps` (Split `0→10` / `10→20`), `CFG 3.5`, ~6–8 Min.
-- **Auflösung & Dauer:** `Auto 480p` / `Auto 720p` erhalten das Seitenverhältnis des Startbilds (auf Vielfache von 16 gerundet); Dauer `2.0–5.0 s` wird automatisch auf `4k + 1` Frames bei `16 FPS` gerundet (`81` Frames = 5 s).
-- **Qwen → Wan Übergabe:** Button **`Letztes Qwen-Bild → Wan 2.2 I2V übernehmen`** lädt das letzte Qwen-Ergebnis direkt als Startbild, leert VRAM per `/free` und wechselt in den Video-Modus.
+  - **⚡ Turbo (Standard):** `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA), `8 Steps`, `euler / simple`, `CFG 1.0`.
+  - **🎬 Qualität (ohne Turbo):** `10Eros_Max_raw_v1.0_ref2va_int8`, `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Deutlich langsamer, aber sauberere Bewegung & besserer nativer Ton.
+- **Auflösung & Dauer:** `480p` oder `720p` mit wählbarem Seitenverhältnis (`Auto`, `16:9`, `9:16`, `1:1`, auf Vielfache von `32` gerundet, max. `768×1344` px); Dauer `2.0–10.0 s` wird automatisch auf das H3-Blockraster (`17k + 5` Frames bei `24 FPS`, z. B. `5 s → 124 Frames`) aufgerundet.
+- **Qwen → MiniMax H3 Übergabe:** Button **`Letztes Qwen-Bild → MiniMax H3 übernehmen`** lädt das letzte Qwen-Ergebnis direkt als Startbild, leert VRAM per `/free` und wechselt in den Video-Modus.
 
 ---
 
@@ -155,4 +146,4 @@ Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umscha
    git commit -m "Update WebUI / workflows"
    git push origin main
    ```
-   GitHub Actions baut automatisch das aktualisierte `ghcr.io/richmann03/runpod-qwen-wan22:v1`.
+   GitHub Actions baut automatisch das aktualisierte `ghcr.io/richmann03/runpod-qwen-wan22:v2`.
