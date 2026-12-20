@@ -14,6 +14,7 @@ import math
 import os
 import random
 import re
+import shutil
 import socket
 import ssl
 import struct
@@ -51,6 +52,21 @@ OUTPUT_DIR = Path(os.environ.get("COMFYUI_OUTPUT_DIR", "/workspace/output"))
 GRADIO_HOST = os.environ.get("GRADIO_HOST", "0.0.0.0")
 GRADIO_PORT = int(os.environ.get("GRADIO_PORT", "7860"))
 GENERATION_TIMEOUT_S = float(os.environ.get("GENERATION_TIMEOUT_S", "2400"))
+STUDIO_SYNC_INTERVAL_S = 1.5
+QWEN_MASK_SYNC_BTN_ID = "qwen-mask-sync-btn"
+
+
+def _default_ui_state_dir() -> Path:
+    """Resolve persistent single-session state directory without assuming /workspace exists."""
+    env_val = (os.environ.get("UI_STATE_DIR") or "").strip()
+    if env_val:
+        return Path(env_val)
+    if OUTPUT_DIR.parent.is_dir():
+        return OUTPUT_DIR.parent / ".ui_state"
+    return GRADIO_TEMP_DIR / "ui_state"
+
+
+UI_STATE_DIR = _default_ui_state_dir()
 
 MODEL_QWEN = "Qwen-Image-2.1 (Bild-Edit / T2I)"
 MODEL_H3 = "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
@@ -178,8 +194,29 @@ QWEN_SAM2_MODEL = "sam2.1_hiera_base_plus.safetensors"
 
 CUSTOM_CSS = """
 .qwen-hidden-bridge { display: none !important; }
+#qwen-mask-sync-btn { display: none !important; }
 #qwen-mask-painter-host { padding: 0 !important; min-height: 0 !important; }
 html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
+.studio-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border-color-primary, #334155);
+  background: var(--block-background-fill, rgba(30,41,59,0.55)); margin-bottom: 6px; }
+.studio-header-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.studio-header-title { font-size: 1.2rem; font-weight: 700; line-height: 1.25; }
+.studio-header-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.studio-header-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 600; background: rgba(34,197,94,0.14); color: #4ade80;
+  border: 1px solid rgba(34,197,94,0.35); white-space: nowrap; }
+.studio-wakelock-btn { padding: 5px 11px; border-radius: 8px; border: 1px solid var(--border-color-primary, #475569);
+  background: var(--button-secondary-background-fill, #1f2937); color: inherit; cursor: pointer;
+  font-size: 0.82rem; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.studio-wakelock-btn.wl-active { border-color: rgba(245,158,11,0.7); background: rgba(245,158,11,0.18); color: #fbbf24; }
+.studio-topbar { align-items: stretch !important; gap: 8px !important; }
+.studio-section-title { margin: 8px 0 4px 0 !important; font-size: 1.0rem !important; font-weight: 700 !important; }
+.studio-preset-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; gap: 6px !important; }
+.studio-preset-grid > * { min-width: 0 !important; width: 100% !important; }
+.studio-preset-grid button { width: 100% !important; min-height: 40px !important; white-space: normal !important;
+  line-height: 1.2 !important; padding: 6px 8px !important; font-size: 0.86rem !important; }
+.prose table { display: block; overflow-x: auto; max-width: 100%; }
 .qmp-root { display: flex; flex-direction: column; gap: 8px; width: 100%; box-sizing: border-box;
   font-family: var(--font, ui-sans-serif, system-ui, sans-serif); color: var(--body-text-color, #e5e7eb); }
 .qmp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -196,7 +233,7 @@ html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
 .qmp-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.4); cursor: pointer; padding: 0; }
 .qmp-swatch.qmp-active { outline: 2px solid var(--color-accent, #f97316); outline-offset: 1px; }
 .qmp-hint { display: none; font-size: 0.85rem; opacity: 0.85; }
-.qmp-stage { position: relative; width: 100%; height: 560px; border-radius: 8px; overflow: hidden;
+.qmp-stage { position: relative; width: 100%; height: 500px; border-radius: 8px; overflow: hidden;
   background: repeating-conic-gradient(#2a2f3a 0% 25%, #232733 0% 50%) 50% / 24px 24px; }
 .qmp-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .qmp-view.qmp-pan-ready { cursor: grab; }
@@ -207,12 +244,31 @@ html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
   padding: 12px 16px; background: var(--background-fill-primary, #0b0f19); }
 .qmp-root.qmp-fullscreen .qmp-hint { display: block; }
 .qmp-root.qmp-fullscreen .qmp-stage { flex: 1 1 auto; height: auto; min-height: 0; }
+@media (min-width: 960px) {
+  .gradio-container { max-width: 1480px !important; margin: 0 auto !important; }
+  #studio-results-col { position: sticky; top: 10px; align-self: flex-start; }
+}
+@media (max-width: 768px) {
+  html, body { overflow-x: hidden; }
+  .gradio-container { padding: 8px 10px !important; }
+  .studio-header { padding: 8px 10px; }
+  .studio-header-title { font-size: 1.05rem; }
+  .studio-preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  button, .gr-button, input[type="radio"] + span, label.selected { min-height: 44px; }
+  input[type="text"], input[type="number"], textarea, select { font-size: 16px !important; }
+  .studio-media-in img, .studio-media-out img, .studio-media-out video { max-height: 52vh !important; object-fit: contain !important; }
+  .qmp-stage { height: 340px; }
+  .qmp-btn { min-height: 38px; padding: 6px 10px; font-size: 0.84rem; }
+  .qmp-size-input { width: 110px; }
+  #viewer-gallery .grid-container { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
 """
 
 _QWEN_MASK_PAINTER_BOOTSTRAP = """
 (() => {
   if (window.__qwenMaskPainter) { window.__qwenMaskPainter.attach(); return; }
   const HOST_ID = __QMP_HOST_ID__;
+  const SYNC_BTN_ID = __QMP_SYNC_BTN_ID__;
   const ENTER = __QMP_ENTER__;
   const EXIT = __QMP_EXIT__;
   const COLORS = [["Rot", "rgb(255,50,50)"], ["Grün", "rgb(50,220,120)"], ["Weiß", "rgb(255,255,255)"]];
@@ -224,12 +280,25 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     tint: null, tctx: null, tool: "brush", size: 40, color: COLORS[0][1], drawing: false, last: null,
     pointerId: null, undo: [], fullscreen: false, hover: null, hovering: false, raf: 0,
     zoom: 1, panX: 0, panY: 0, panning: false, panStart: null, spaceDown: false,
+    touches: new Map(), pinch: null, loadToken: 0, syncTimer: 0,
     fit: { x: 0, y: 0, s: 1, baseS: 1, dpr: 1, w: 1, h: 1 } };
 
-  function findHost() {
-    let h = document.getElementById(HOST_ID);
-    if (!h) { const ga = document.querySelector("gradio-app"); if (ga && ga.shadowRoot) h = ga.shadowRoot.getElementById(HOST_ID); }
+  function findById(id) {
+    let h = document.getElementById(id);
+    if (!h) { const ga = document.querySelector("gradio-app"); if (ga && ga.shadowRoot) h = ga.shadowRoot.getElementById(id); }
     return h;
+  }
+  function findHost() {
+    return findById(HOST_ID);
+  }
+  function scheduleSync() {
+    if (S.syncTimer) clearTimeout(S.syncTimer);
+    S.syncTimer = setTimeout(() => {
+      S.syncTimer = 0;
+      const elBtn = findById(SYNC_BTN_ID);
+      const btn = elBtn ? (elBtn.tagName === "BUTTON" ? elBtn : elBtn.querySelector("button") || elBtn) : null;
+      if (btn) btn.click();
+    }, 450);
   }
   function el(tag, cls, attrs) {
     const e = document.createElement(tag);
@@ -274,7 +343,7 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     fsBtn.textContent = ENTER;
     bar.append(brushBtn, eraseBtn, panBtn, sizeWrap, colors, zoomWrap, undoBtn, clearBtn, fsBtn);
     const hint = el("div", "qmp-hint");
-    hint.textContent = "Vollbild-Maskeneditor · Esc beendet · Mausrad / + − zoomt · Rechtsklick, Leertaste+Ziehen oder ✋ verschiebt";
+    hint.textContent = "Vollbild · Esc beendet · Mausrad / + − / 2-Finger-Pinch zoomt & schiebt · Rechtsklick / Leertaste / ✋ verschiebt";
     const stage = el("div", "qmp-stage");
     const view = el("canvas", "qmp-view");
     const empty = el("div", "qmp-empty");
@@ -427,8 +496,42 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     S.undo.push(S.mctx.getImageData(0, 0, S.mask.width, S.mask.height));
     if (S.undo.length > MAX_UNDO) S.undo.shift();
   }
+  function getPinchGeometry() {
+    const pts = Array.from(S.touches.values());
+    if (pts.length < 2) return null;
+    const a = pts[0], b = pts[1];
+    return {
+      dist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+    };
+  }
   function onDown(e) {
     if (!S.bg || !S.mctx) return;
+    if (e.pointerType === "touch") {
+      const r = S.view.getBoundingClientRect();
+      S.touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      try { S.view.setPointerCapture(e.pointerId); } catch (_) {}
+      if (S.touches.size === 2) {
+        e.preventDefault();
+        if (S.drawing) {
+          const d = S.undo.pop();
+          if (d && S.mctx) S.mctx.putImageData(d, 0, 0);
+          S.drawing = false; S.last = null;
+        }
+        S.panning = false; S.panStart = null;
+        const g = getPinchGeometry();
+        if (g) {
+          const f = S.fit, iw = S.bg.width, ih = S.bg.height;
+          const imgX = (g.midX * f.dpr - f.x) / f.s;
+          const imgY = (g.midY * f.dpr - f.y) / f.s;
+          S.pinch = { dist: g.dist, zoom: S.zoom, imgX, imgY, iw, ih };
+        }
+        requestRender();
+        return;
+      }
+      if (S.touches.size > 2) { e.preventDefault(); return; }
+    }
     if (S.tool === "pan" || S.spaceDown || (e.pointerType === "mouse" && (e.button === 1 || e.button === 2))) {
       e.preventDefault();
       try { S.view.setPointerCapture(e.pointerId); } catch (_) {}
@@ -450,6 +553,31 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
   }
   function onMove(e) {
     if (!S.view) return;
+    if (e.pointerType === "touch" && S.touches.has(e.pointerId)) {
+      const r = S.view.getBoundingClientRect();
+      S.touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (S.touches.size >= 2 && S.pinch && S.bg) {
+        e.preventDefault();
+        const g = getPinchGeometry();
+        if (g) {
+          const f = S.fit;
+          const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, S.pinch.zoom * (g.dist / S.pinch.dist)));
+          if (nextZoom <= 1.001) {
+            S.zoom = 1; S.panX = 0; S.panY = 0;
+          } else {
+            const newS = f.baseS * nextZoom;
+            S.zoom = nextZoom;
+            S.panX = (g.midX * f.dpr - f.w / 2) / newS - (S.pinch.imgX - S.pinch.iw / 2);
+            S.panY = (g.midY * f.dpr - f.h / 2) / newS - (S.pinch.imgY - S.pinch.ih / 2);
+            clampPan(f.w, f.h);
+          }
+          syncZoomLabel();
+          requestRender();
+        }
+        return;
+      }
+      if (S.pinch) return;
+    }
     const p = toImg(e);
     S.hover = { x: p.cx, y: p.cy };
     if (S.panning && e.pointerId === S.pointerId && S.panStart) {
@@ -469,6 +597,10 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     requestRender();
   }
   function onUp(e) {
+    if (e.pointerType === "touch") {
+      S.touches.delete(e.pointerId);
+      if (S.touches.size < 2) S.pinch = null;
+    }
     if (S.panning && e.pointerId === S.pointerId) {
       S.panning = false; S.panStart = null;
       try { S.view.releasePointerCapture(e.pointerId); } catch (_) {}
@@ -476,9 +608,11 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
       requestRender();
       return;
     }
-    if (S.drawing && e.pointerId === S.pointerId) {
+    const wasDrawing = S.drawing && e.pointerId === S.pointerId;
+    if (wasDrawing) {
       S.drawing = false; S.last = null;
       try { S.view.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (!S.pinch) scheduleSync();
     }
     syncCursor();
     requestRender();
@@ -503,8 +637,8 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     if (a === "zoom-in") { if (S.stage) zoomAt(1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2); }
     else if (a === "zoom-out") { if (S.stage) zoomAt(1 / 1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2); }
     else if (a === "zoom-reset") { resetZoom(); }
-    else if (a === "undo") { const d = S.undo.pop(); if (d && S.mctx) S.mctx.putImageData(d, 0, 0); requestRender(); }
-    else if (a === "clear") { if (S.mctx) { pushUndo(); S.mctx.clearRect(0, 0, S.mask.width, S.mask.height); } requestRender(); }
+    else if (a === "undo") { const d = S.undo.pop(); if (d && S.mctx) { S.mctx.putImageData(d, 0, 0); scheduleSync(); } requestRender(); }
+    else if (a === "clear") { if (S.mctx) { pushUndo(); S.mctx.clearRect(0, 0, S.mask.width, S.mask.height); scheduleSync(); } requestRender(); }
     else if (a === "fullscreen") { setFullscreen(!S.fullscreen); }
   }
   function setFullscreen(on) {
@@ -520,9 +654,10 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     if (fb) fb.textContent = S.fullscreen ? EXIT : ENTER;
     bindStage();
   }
-  function setBackground(dataUrl) {
+  function setBackgroundAndMask(dataUrl, maskDataUrl) {
     attach();
-    S.zoom = 1; S.panX = 0; S.panY = 0;
+    const tok = ++S.loadToken;
+    S.zoom = 1; S.panX = 0; S.panY = 0; S.touches.clear(); S.pinch = null;
     syncZoomLabel();
     if (!dataUrl) {
       S.bg = null; S.mask = null; S.mctx = null; S.tint = null; S.tctx = null; S.undo = [];
@@ -531,6 +666,7 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
     }
     const img = new Image();
     img.onload = () => {
+      if (tok !== S.loadToken) return;
       const w = img.naturalWidth, h = img.naturalHeight;
       const bg = document.createElement("canvas"); bg.width = w; bg.height = h;
       bg.getContext("2d").drawImage(img, 0, 0);
@@ -538,10 +674,32 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
       const tint = document.createElement("canvas"); tint.width = w; tint.height = h;
       S.bg = bg; S.mask = mask; S.mctx = mask.getContext("2d", { willReadFrequently: true });
       S.tint = tint; S.tctx = tint.getContext("2d"); S.undo = [];
+      if (maskDataUrl) {
+        const mImg = new Image();
+        mImg.onload = () => {
+          if (tok !== S.loadToken || !S.mctx) return;
+          const tmp = document.createElement("canvas"); tmp.width = w; tmp.height = h;
+          const tctx = tmp.getContext("2d", { willReadFrequently: true });
+          tctx.drawImage(mImg, 0, 0, w, h);
+          const id = tctx.getImageData(0, 0, w, h);
+          const d = id.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            if (luma > 127) { d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; d[i + 3] = 255; }
+            else { d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0; }
+          }
+          S.mctx.putImageData(id, 0, 0);
+          attach(); requestRender();
+        };
+        mImg.src = maskDataUrl;
+      }
       attach(); requestRender();
     };
     img.onerror = () => console.error("[qwen-mask-painter] Hintergrundbild konnte nicht geladen werden.");
     img.src = dataUrl;
+  }
+  function setBackground(dataUrl) {
+    setBackgroundAndMask(dataUrl, "");
   }
   function exportMask() {
     if (!S.mask || !S.bg || !S.mctx) return "";
@@ -588,6 +746,7 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
   window.__qwenMaskPainter = {
     attach,
     setBackground,
+    setBackgroundAndMask,
     exportMask,
     setFullscreen,
     zoomAt,
@@ -599,7 +758,9 @@ _QWEN_MASK_PAINTER_BOOTSTRAP = """
 })();
 """.replace("__QMP_ENTER__", json.dumps(QWEN_EDITOR_FS_ENTER_LABEL)).replace(
     "__QMP_EXIT__", json.dumps(QWEN_EDITOR_FS_EXIT_LABEL)
-).replace("__QMP_HOST_ID__", json.dumps(QWEN_MASK_PAINTER_HOST_ID)).strip()
+).replace("__QMP_HOST_ID__", json.dumps(QWEN_MASK_PAINTER_HOST_ID)).replace(
+    "__QMP_SYNC_BTN_ID__", json.dumps(QWEN_MASK_SYNC_BTN_ID)
+).strip()
 
 QWEN_MASK_PAINTER_INIT_JS = "() => {\n" + _QWEN_MASK_PAINTER_BOOTSTRAP + "\n}"
 QWEN_MASK_SET_BG_JS = (
@@ -607,11 +768,79 @@ QWEN_MASK_SET_BG_JS = (
     "  if (mode !== " + json.dumps(QWEN_MODE_INPAINT_MANUAL) + ") { return; }\n"
     "  window.__qwenMaskPainter.setBackground(bg || \"\");\n}"
 )
+QWEN_MASK_RESTORE_JS = (
+    "(bg, mask, mode) => {\n" + _QWEN_MASK_PAINTER_BOOTSTRAP + "\n"
+    "  if (mode !== " + json.dumps(QWEN_MODE_INPAINT_MANUAL) + ") { return; }\n"
+    "  window.__qwenMaskPainter.setBackgroundAndMask(bg || \"\", mask || \"\");\n}"
+)
 QWEN_MASK_EXPORT_JS = (
     "() => {\n" + _QWEN_MASK_PAINTER_BOOTSTRAP + "\n"
     "  return window.__qwenMaskPainter ? window.__qwenMaskPainter.exportMask() : \"\";\n}"
 )
 QWEN_MASK_PAINTER_HTML = '<div class="qmp-mount"></div>'
+
+STUDIO_WAKELOCK_INIT_JS = """
+() => {
+  if (window.__studioWakeLockBound) return;
+  window.__studioWakeLockBound = true;
+  let sentinel = null;
+  let desired = false;
+  function findBtn() {
+    let b = document.getElementById("studio-wakelock-btn");
+    if (!b) { const ga = document.querySelector("gradio-app"); if (ga && ga.shadowRoot) b = ga.shadowRoot.getElementById("studio-wakelock-btn"); }
+    return b;
+  }
+  function updateBtn() {
+    const b = findBtn();
+    if (!b) return;
+    if (!("wakeLock" in navigator)) { b.style.display = "none"; return; }
+    b.classList.toggle("wl-active", desired && !!sentinel);
+    b.textContent = (desired && sentinel) ? "☀ Display aktiv" : "☾ Display wach halten";
+  }
+  async function acquire() {
+    if (!("wakeLock" in navigator) || !desired) return;
+    try {
+      sentinel = await navigator.wakeLock.request("screen");
+      sentinel.addEventListener("release", () => { sentinel = null; updateBtn(); });
+    } catch (_) {
+      sentinel = null;
+    }
+    updateBtn();
+  }
+  function release() {
+    if (sentinel) { try { sentinel.release(); } catch (_) {} sentinel = null; }
+    updateBtn();
+  }
+  function bind() {
+    const b = findBtn();
+    if (!b || b.dataset.wlBound) return;
+    b.dataset.wlBound = "1";
+    updateBtn();
+    b.addEventListener("click", async () => {
+      desired = !desired;
+      if (desired) await acquire();
+      else release();
+    });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && desired && !sentinel) acquire();
+  });
+  bind();
+  setInterval(bind, 1200);
+}
+""".strip()
+
+STUDIO_HEADER_HTML = """
+<div class="studio-header">
+  <div class="studio-header-main">
+    <div class="studio-header-title">Qwen-Image-2.1 &amp; MiniMax H3 Studio</div>
+  </div>
+  <div class="studio-header-meta">
+    <span class="studio-header-badge">● Single-Session · Geräte-Sync</span>
+    <button type="button" id="studio-wakelock-btn" class="studio-wakelock-btn" title="Hält den Smartphone-Bildschirm bei Bedarf wach">☾ Display wach halten</button>
+  </div>
+</div>
+""".strip()
 
 HELP_GUIDE_MD = """## Hilfe & Anleitung
 
@@ -684,6 +913,16 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 - **Große Fotos (> 1500 px):** In den Feineinstellungen als **Ziel-Auflösung** `1024` oder `1280` wählen – deutlich schneller als `0`.
 - **UI hängt oder lädt träge:** Im manuellen Modus immer das Bild **oben** unter ② hochladen (nicht mehrfach große Dateien direkt in den Editor ziehen) und bei Bedarf den Browser-Tab neu laden (`F5`) oder **Sofort stoppen** drücken.
 - **Speicherfehler (CUDA OOM):** Oben rechts auf **VRAM / RAM jetzt leeren (/free)** klicken, Auflösung reduzieren oder in den Feineinstellungen das `int8`-Modell bzw. `KV-Cache = int8` wählen.
+
+---
+
+### Single-Session & Smartphone-Nutzung
+- **Automatischer Geräte-Sync (PC ↔ Smartphone):** Alle Einstellungen, hochgeladenen Bilder, gezeichnete Masken sowie Ergebnisse werden zentral im Server unter `/workspace/.ui_state` gespeichert. Nach einem Reload oder Handy-Sperren stellt die Seite exakt diesen Stand wieder her.
+- **Sperr-resistente Hintergrund-Jobs:** Generierungen laufen entkoppelt vom Browser im Server-Hintergrund. Du kannst einen Job am PC starten, den Tab schließen und am Smartphone live den Fortschritt und das fertige Ergebnis abrufen (Synchronisation alle 1,5 s).
+- **Sofort-Abbruch von jedem Gerät:** **Sofort stoppen (ComfyUI)** oben rechts oder **■ Abbrechen** unterbricht laufende Jobs geräteübergreifend sofort.
+- **2-Finger-Pinch-Zoom im Masken-Editor:** Auf dem Smartphone kannst du mit zwei Fingern direkt zoomen und den Bildausschnitt verschieben; ein einzelner Finger malt oder radiert. Pinselstriche werden automatisch kurz nach dem Absetzen gespeichert.
+- **Display wach halten:** Über den Button **☾ Display wach halten** in der Kopfleiste bleibt der Handy-Bildschirm bei Bedarf an (sofern vom Browser unterstützt).
+- **Session zurücksetzen:** Im eingeklappten Accordion **Session-Verwaltung** kannst du Eingaben und Einstellungen auf die Standardwerte zurücksetzen – `/workspace/output` bleibt dabei unangetastet.
 """
 
 QWEN_NODE_LOAD_MASK = "16"
@@ -712,11 +951,11 @@ H3_ENHANCER_MODEL_ID = os.environ.get(
 )
 H3_ENHANCER_MAX_SIDE = 768
 
-H3_RUN_LABEL_WITH_AUDIO = "▶ Video + Ton generieren (MiniMax H3 · 10Eros-Max)"
-H3_RUN_LABEL_NO_AUDIO = "▶ Video (ohne Ton) generieren (MiniMax H3 · 10Eros-Max)"
+H3_RUN_LABEL_WITH_AUDIO = "▶ Video + Ton generieren"
+H3_RUN_LABEL_NO_AUDIO = "▶ Video (ohne Ton) generieren"
 
-H3_VARIANT_TURBO = "⚡ Turbo (10Eros-Max v1.0 Hybrid · 8 Steps · schnell)"
-H3_VARIANT_QUALITY = "🎬 Qualität (10Eros-Max v1.0 raw · ohne Turbo · 20 Steps · langsamer, besserer Ton)"
+H3_VARIANT_TURBO = "⚡ Turbo (8 Steps · schnell)"
+H3_VARIANT_QUALITY = "🎬 Qualität (20 Steps · besserer Ton)"
 
 H3_TURBO_STEPS = 8
 H3_TURBO_SAMPLER = "euler"
@@ -807,6 +1046,8 @@ _CANCEL_LOCK = threading.Lock()
 _CANCEL_EVENTS: dict[str, threading.Event] = {}
 _BACKEND_LOCK = threading.Lock()
 _LAST_ACTIVE_BACKEND: str | None = None
+_SESSION_STORE: Any = None
+_JOB_MANAGER: Any = None
 
 
 class JobInterruptedError(RuntimeError):
@@ -845,9 +1086,12 @@ def interrupt_comfyui(comfyui_url: str = COMFYUI_URL) -> tuple[bool, str]:
 
 
 def request_cancel(
-    session_id: str | None, comfyui_url: str = COMFYUI_URL
+    session_id: str | None = None, comfyui_url: str = COMFYUI_URL
 ) -> str:
     """Immediately interrupt the active ComfyUI job and stop any running batch series."""
+    mgr = _JOB_MANAGER
+    if mgr is not None:
+        return mgr.request_cancel(comfyui_url=comfyui_url)
     _get_cancel_event(session_id)
     with _CANCEL_LOCK:
         for ev in _CANCEL_EVENTS.values():
@@ -929,15 +1173,28 @@ def on_model_change(
     is_h3 = selected_model == MODEL_H3
     show_mask_preview = (not is_h3) and (qwen_mode != QWEN_MODE_STANDARD)
 
+    if _SESSION_STORE is not None:
+        _SESSION_STORE.update_settings(model_select=selected_model)
+
     prev_family = _model_family(prev_model or MODEL_QWEN)
     next_family = _model_family(selected_model)
+    job_running = _JOB_MANAGER is not None and _JOB_MANAGER.is_running()
 
     if prev_family != next_family:
-        ok, free_msg = free_comfyui_vram()
-        prefix = "Modell gewechselt" if ok else "Modell gewechselt (VRAM-Unload Warnung)"
-        status = f"{prefix}: {selected_model}\n{free_msg}"
+        if job_running:
+            status = (
+                f"Ansicht gewechselt: {selected_model}\n"
+                "Hinweis: Laufender Hintergrund-Job aktiv – VRAM wurde NICHT geleert."
+            )
+        else:
+            ok, free_msg = free_comfyui_vram()
+            prefix = "Modell gewechselt" if ok else "Modell gewechselt (VRAM-Unload Warnung)"
+            status = f"{prefix}: {selected_model}\n{free_msg}"
     else:
         status = f"Aktives Modell: {selected_model}"
+
+    if _JOB_MANAGER is not None and not job_running:
+        _JOB_MANAGER.set_status(status, persist=True)
 
     return (
         gr.update(visible=not is_h3),
@@ -954,6 +1211,8 @@ def on_model_change(
 
 def on_qwen_mode_change(mode: str) -> tuple[Any, Any, Any, Any, Any, Any]:
     """Switch Qwen-Image-2.1 input/masking controls across Standard, Prompt-Inpaint, and Manual-Inpaint."""
+    if _SESSION_STORE is not None:
+        _SESSION_STORE.update_settings(qwen_mode=mode)
     is_prompt = mode == QWEN_MODE_INPAINT_PROMPT
     is_manual = mode == QWEN_MODE_INPAINT_MANUAL
     is_inpaint = is_prompt or is_manual
@@ -968,10 +1227,23 @@ def on_qwen_mode_change(mode: str) -> tuple[Any, Any, Any, Any, Any, Any]:
 
 
 def send_qwen_image_to_video(
-    last_qwen_img: Image.Image | None,
+    last_qwen_img: Image.Image | None = None,
 ) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
     """Transfer the last generated Qwen image to MiniMax H3 start image and switch mode."""
-    if last_qwen_img is None:
+    source_img: Image.Image | None = None
+    if _SESSION_STORE is not None:
+        snap = _SESSION_STORE.get_snapshot()
+        latest_path = snap["outputs"].get("latest_qwen_image_path")
+        if latest_path and Path(latest_path).is_file():
+            try:
+                with Image.open(latest_path) as im:
+                    source_img = im.convert("RGB").copy()
+            except OSError:
+                source_img = None
+    if source_img is None and last_qwen_img is not None:
+        source_img = last_qwen_img.convert("RGB").copy()
+
+    if source_img is None:
         return (
             gr.update(),
             gr.update(),
@@ -985,12 +1257,28 @@ def send_qwen_image_to_video(
             gr.update(),
             "Kein Qwen-Bild vorhanden – bitte zuerst ein Bild mit Qwen-Image-2.1 generieren.",
         )
-    ok, free_msg = free_comfyui_vram()
-    prefix = "Bild übernommen → MiniMax H3" if ok else "Bild übernommen (VRAM-Warnung)"
-    status = f"{prefix}\n{free_msg}\nJetzt Video- & Audio-Prompt eingeben und 'Video + Ton generieren' klicken."
+
+    if _SESSION_STORE is not None:
+        _SESSION_STORE.save_input_image("h3_image", source_img)
+        _SESSION_STORE.update_settings(model_select=MODEL_H3)
+
+    job_running = _JOB_MANAGER is not None and _JOB_MANAGER.is_running()
+    if job_running:
+        status = (
+            "Bild übernommen → MiniMax H3\n"
+            "Hinweis: Laufender Hintergrund-Job aktiv – VRAM wurde NICHT geleert."
+        )
+    else:
+        ok, free_msg = free_comfyui_vram()
+        prefix = "Bild übernommen → MiniMax H3" if ok else "Bild übernommen (VRAM-Warnung)"
+        status = f"{prefix}\n{free_msg}\nJetzt Video- & Audio-Prompt eingeben und 'Video + Ton generieren' klicken."
+
+    if _JOB_MANAGER is not None and not job_running:
+        _JOB_MANAGER.set_status(status, persist=True)
+
     return (
         gr.update(value=MODEL_H3),
-        gr.update(value=last_qwen_img.convert("RGB")),
+        gr.update(value=source_img),
         gr.update(visible=False),
         gr.update(visible=True),
         gr.update(visible=False),
@@ -1079,9 +1367,20 @@ def scan_qwen_unets(models_dir: Path = DIFFUSION_MODELS_DIR) -> list[str]:
 
 def on_qwen_unet_change(unet_name: str) -> str:
     """Free ComfyUI VRAM when switching between BF16 and INT8 Qwen UNETs."""
+    if _SESSION_STORE is not None:
+        _SESSION_STORE.update_settings(qwen_unet=unet_name)
+    job_running = _JOB_MANAGER is not None and _JOB_MANAGER.is_running()
+    if job_running:
+        return (
+            f"Qwen-Modell gespeichert: {unet_name}\n"
+            "Hinweis: Laufender Hintergrund-Job aktiv – VRAM wurde NICHT geleert."
+        )
     ok, free_msg = free_comfyui_vram()
     prefix = "Qwen-Modell gewechselt" if ok else "Qwen-Modell gewechselt (VRAM-Warnung)"
-    return f"{prefix}: {unet_name}\n{free_msg}"
+    status = f"{prefix}: {unet_name}\n{free_msg}"
+    if _JOB_MANAGER is not None:
+        _JOB_MANAGER.set_status(status, persist=True)
+    return status
 
 
 def compose_qwen_prompt(prompt_text: str, realism_boost: bool) -> str:
@@ -2627,7 +2926,7 @@ def render_progress_html(
     )
 
     return (
-        f'<div style="border:1px solid {border_col};background:{bg_tint};border-radius:10px;'
+        f'<div data-state="{html.escape(state)}" style="border:1px solid {border_col};background:{bg_tint};border-radius:10px;'
         f'padding:10px 14px;margin:4px 0 8px 0;font-family:system-ui,-apple-system,sans-serif;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px;">'
         f'<span style="font-weight:600;font-size:13px;">{title_esc}</span>'
@@ -4524,13 +4823,1676 @@ def _launch_accepts_css() -> bool:
         return False
 
 
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON atomically via a temporary .part file and os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".part")
+    data = json.dumps(payload, ensure_ascii=False, indent=2)
+    tmp_path.write_text(data, encoding="utf-8")
+    os.replace(tmp_path, path)
+
+
+def _atomic_save_pil(image: Image.Image, path: Path, fmt: str = "PNG") -> None:
+    """Save a PIL image atomically via a temporary .part file and os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + ".part")
+    img_to_save = image.convert("RGB") if fmt.upper() == "JPEG" else image
+    img_to_save.save(tmp_path, format=fmt)
+    os.replace(tmp_path, path)
+
+
+def _atomic_copy_file(src: Path, dst: Path) -> None:
+    """Copy a file atomically via a temporary .part file and os.replace."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dst.with_name(dst.name + ".part")
+    shutil.copy2(src, tmp_path)
+    os.replace(tmp_path, dst)
+
+
+def _cleanup_glob(
+    directory: Path, pattern: str, keep: set[str] | None = None
+) -> None:
+    """Remove obsolete files matching pattern inside directory while preserving paths in keep."""
+    if not directory.is_dir():
+        return
+    keep_resolved: set[str] = set()
+    for item in keep or ():
+        try:
+            keep_resolved.add(str(Path(item).resolve()))
+        except OSError:
+            keep_resolved.add(str(item))
+    for candidate in directory.glob(pattern):
+        try:
+            cand_key = str(candidate.resolve())
+        except OSError:
+            cand_key = str(candidate)
+        if cand_key in keep_resolved:
+            continue
+        try:
+            if candidate.is_file() or candidate.is_symlink():
+                candidate.unlink(missing_ok=True)
+            elif candidate.is_dir():
+                shutil.rmtree(candidate, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def _extract_progress_state(progress_html: str) -> str:
+    """Extract semantic state ('idle'/'running'/'done'/'cancelled'/'error') from progress HTML."""
+    match = re.search(r'data-state="([a-z]+)"', progress_html or "")
+    if match:
+        return match.group(1)
+    if "#3b82f6" in (progress_html or ""):
+        return "running"
+    return "idle"
+
+
+def _normalize_h3_variant(value: Any) -> str:
+    """Map current and legacy MiniMax H3 variant labels to the current constants."""
+    text = str(value or "").strip()
+    if text == H3_VARIANT_QUALITY:
+        return H3_VARIANT_QUALITY
+    if text == H3_VARIANT_TURBO:
+        return H3_VARIANT_TURBO
+    low = text.lower()
+    if "qualität" in low or "quality" in low or "raw" in low or "20 step" in low:
+        return H3_VARIANT_QUALITY
+    return H3_VARIANT_TURBO
+
+
+def _is_gr_update(val: Any) -> bool:
+    """Return True if val is a Gradio update dict."""
+    return isinstance(val, dict) and val.get("__type__") == "update"
+
+
+def _gr_update_has_value(val: Any) -> bool:
+    """Return True if val is a Gradio update dict carrying an explicit 'value'."""
+    return _is_gr_update(val) and "value" in val
+
+
+def _extract_update_value(item: Any) -> tuple[bool, Any]:
+    """Extract a JSON-serializable value from gr.update(), a plain value, or a Gradio component."""
+    if _is_gr_update(item):
+        return ("value" in item, item.get("value"))
+    if isinstance(item, (str, int, float, bool, list, tuple, dict, type(None))):
+        return (True, item)
+    if hasattr(item, "value"):
+        return (True, getattr(item, "value"))
+    return (False, None)
+
+
+def _gr_update_visible(val: Any) -> bool | None:
+    """Return explicit 'visible' flag from a Gradio update dict, or None."""
+    if _is_gr_update(val) and "visible" in val:
+        return bool(val["visible"])
+    return None
+
+
+def _noop_progress(*_args: Any, **_kwargs: Any) -> None:
+    """No-op progress callback used inside background worker threads."""
+    return None
+
+
+def _safe_filename(name: str) -> str:
+    """Sanitize an uploaded filename to a safe basename."""
+    base = Path(str(name or "file")).name
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    return cleaned or "file"
+
+
+def _pil_from_any(value: Any) -> Image.Image | None:
+    """Convert a PIL image or image file path into an RGB PIL copy, or None."""
+    if value is None:
+        return None
+    if isinstance(value, Image.Image):
+        return value.copy()
+    if isinstance(value, (str, Path)):
+        p = Path(value)
+        if p.is_file():
+            try:
+                with Image.open(p) as im:
+                    return im.convert("RGB").copy()
+            except OSError:
+                return None
+    return None
+
+
+def _default_idle_progress_html() -> str:
+    """Render the default idle progress card."""
+    return render_progress_html(
+        "Bereit",
+        "Wähle ein Modell und starte eine Generierung.",
+        percent=0.0,
+        state="idle",
+    )
+
+
+class SingleSessionStore:
+    """Thread-safe server-side singleton state store persisted atomically to UI_STATE_DIR."""
+
+    def __init__(self, state_dir: Path = UI_STATE_DIR) -> None:
+        self.state_dir = Path(state_dir)
+        self.inputs_dir = self.state_dir / "inputs"
+        self.bulk_dir = self.inputs_dir / "bulk"
+        self.results_dir = self.state_dir / "results"
+        self.state_file = self.state_dir / "state.json"
+        self._lock = threading.RLock()
+        self._state = self._load_from_disk()
+
+    def _default_state(self) -> dict[str, Any]:
+        unets = scan_qwen_unets()
+        loras = scan_qwen_loras()
+        default_lora = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in loras else "None"
+        return {
+            "version": 1,
+            "settings": {
+                "model_select": MODEL_QWEN,
+                "qwen_mode": QWEN_MODE_STANDARD,
+                "qwen_mask_prompt": QWEN_DEFAULT_MASK_PROMPT,
+                "qwen_mask_index": "",
+                "qwen_mask_blur": QWEN_DEFAULT_MASK_BLUR,
+                "qwen_mask_grow": QWEN_DEFAULT_MASK_GROW,
+                "qwen_prompt": "",
+                "qwen_unet": unets[0] if unets else QWEN_UNET_BF16,
+                "qwen_realism": True,
+                "qwen_turbo": False,
+                "qwen_denoise": QWEN_DEFAULT_DENOISE,
+                "qwen_num_generations": 1,
+                "qwen_lora_1": default_lora,
+                "qwen_strength_1": 0.80,
+                "qwen_lora_2": "None",
+                "qwen_strength_2": 1.0,
+                "qwen_steps": QWEN_DEFAULT_STEPS,
+                "qwen_cfg": QWEN_DEFAULT_CFG,
+                "qwen_seed": -1,
+                "qwen_sampler": QWEN_DEFAULT_SAMPLER,
+                "qwen_scheduler": QWEN_DEFAULT_SCHEDULER,
+                "qwen_cfg_norm": QWEN_DEFAULT_CFG_NORM,
+                "qwen_neg_prompt": QWEN_REALISM_NEG_DEFAULT,
+                "qwen_resolution": QWEN_DEFAULT_RESOLUTION,
+                "qwen_cache_dtype": "default",
+                "h3_variant": H3_VARIANT_TURBO,
+                "h3_audio_enabled": True,
+                "h3_prompt": "",
+                "h3_audio_prompt": "",
+                "h3_duration": 5.0,
+                "h3_resolution": H3_RES_480P,
+                "h3_aspect": H3_ASPECT_AUTO,
+                "h3_seed": -1,
+                "h3_steps": H3_TURBO_STEPS,
+                "h3_sampler": H3_TURBO_SAMPLER,
+                "h3_scheduler": H3_TURBO_SCHEDULER,
+                "h3_cfg": H3_DEFAULT_CFG,
+                "h3_neg_prompt": "",
+                "viewer_filter": "",
+                "viewer_limit": 50,
+                "viewer_autorefresh": True,
+            },
+            "inputs": {
+                "qwen_image_path": None,
+                "qwen_bulk_paths": [],
+                "qwen_ref_image_path": None,
+                "qwen_mask_override_path": None,
+                "qwen_mask_painted_path": None,
+                "h3_image_path": None,
+                "h3_last_image_path": None,
+            },
+            "outputs": {
+                "latest_qwen_image_path": None,
+                "qwen_gallery": [],
+                "qwen_mask_preview_path": None,
+                "qwen_bulk_zip_path": None,
+                "h3_video_path": None,
+                "progress_html": _default_idle_progress_html(),
+                "progress_state": "idle",
+                "status_text": "",
+            },
+        }
+
+    def _validate_and_clean(self, raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        defaults = self._default_state()
+        dirty = False
+        state = copy.deepcopy(defaults)
+
+        raw_settings = raw.get("settings")
+        if isinstance(raw_settings, dict):
+            for key, default_val in defaults["settings"].items():
+                if key in raw_settings:
+                    state["settings"][key] = raw_settings[key]
+
+        s = state["settings"]
+        unets = scan_qwen_unets()
+        loras = scan_qwen_loras()
+        default_lora = QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in loras else "None"
+
+        if s["model_select"] not in (MODEL_QWEN, MODEL_H3):
+            s["model_select"] = MODEL_QWEN
+            dirty = True
+        if s["qwen_mode"] not in QWEN_MODE_CHOICES:
+            s["qwen_mode"] = QWEN_MODE_STANDARD
+            dirty = True
+        if s["qwen_unet"] not in unets:
+            s["qwen_unet"] = unets[0] if unets else QWEN_UNET_BF16
+            dirty = True
+        if s["qwen_lora_1"] not in loras:
+            s["qwen_lora_1"] = default_lora
+            dirty = True
+        if s["qwen_lora_2"] not in loras:
+            s["qwen_lora_2"] = "None"
+            dirty = True
+        if s["qwen_sampler"] not in QWEN_SAMPLER_CHOICES:
+            s["qwen_sampler"] = QWEN_DEFAULT_SAMPLER
+            dirty = True
+        if s["qwen_scheduler"] not in QWEN_SCHEDULER_CHOICES:
+            s["qwen_scheduler"] = QWEN_DEFAULT_SCHEDULER
+            dirty = True
+        if s["qwen_resolution"] not in (0, 1024, 1280, 1536, 2048):
+            try:
+                res_int = int(s["qwen_resolution"])
+            except (TypeError, ValueError):
+                res_int = QWEN_DEFAULT_RESOLUTION
+            s["qwen_resolution"] = (
+                res_int if res_int in (0, 1024, 1280, 1536, 2048) else QWEN_DEFAULT_RESOLUTION
+            )
+            dirty = True
+        if s["qwen_cache_dtype"] not in ("default", "int8", "int4"):
+            s["qwen_cache_dtype"] = "default"
+            dirty = True
+
+        norm_h3_variant = _normalize_h3_variant(s["h3_variant"])
+        if norm_h3_variant != s["h3_variant"]:
+            s["h3_variant"] = norm_h3_variant
+            dirty = True
+        if s["h3_resolution"] not in H3_RES_CHOICES:
+            s["h3_resolution"] = H3_RES_480P
+            dirty = True
+        if s["h3_aspect"] not in H3_ASPECT_CHOICES:
+            s["h3_aspect"] = H3_ASPECT_AUTO
+            dirty = True
+        if s["viewer_limit"] not in VIEWER_LIMIT_CHOICES:
+            try:
+                lim_int = int(s["viewer_limit"])
+            except (TypeError, ValueError):
+                lim_int = 50
+            s["viewer_limit"] = lim_int if lim_int in VIEWER_LIMIT_CHOICES else 50
+            dirty = True
+
+        s["qwen_realism"] = bool(s["qwen_realism"])
+        s["qwen_turbo"] = bool(s["qwen_turbo"])
+        s["h3_audio_enabled"] = bool(s["h3_audio_enabled"])
+        s["viewer_autorefresh"] = bool(s["viewer_autorefresh"])
+
+        raw_inputs = raw.get("inputs")
+        if isinstance(raw_inputs, dict):
+            for key in (
+                "qwen_image_path",
+                "qwen_ref_image_path",
+                "qwen_mask_override_path",
+                "qwen_mask_painted_path",
+                "h3_image_path",
+                "h3_last_image_path",
+            ):
+                val = raw_inputs.get(key)
+                if val and isinstance(val, str) and Path(val).is_file():
+                    state["inputs"][key] = val
+                elif val is not None:
+                    state["inputs"][key] = None
+                    dirty = True
+            bulk_raw = raw_inputs.get("qwen_bulk_paths")
+            if isinstance(bulk_raw, list):
+                valid_bulk = [
+                    p for p in bulk_raw if isinstance(p, str) and Path(p).is_file()
+                ]
+                if len(valid_bulk) != len(bulk_raw):
+                    dirty = True
+                state["inputs"]["qwen_bulk_paths"] = valid_bulk
+
+        raw_outputs = raw.get("outputs")
+        if isinstance(raw_outputs, dict):
+            for key in (
+                "latest_qwen_image_path",
+                "qwen_mask_preview_path",
+                "qwen_bulk_zip_path",
+                "h3_video_path",
+            ):
+                val = raw_outputs.get(key)
+                if val and isinstance(val, str) and Path(val).is_file():
+                    state["outputs"][key] = val
+                elif val is not None:
+                    state["outputs"][key] = None
+                    dirty = True
+            gal_raw = raw_outputs.get("qwen_gallery")
+            if isinstance(gal_raw, list):
+                valid_gal: list[list[str]] = []
+                for entry in gal_raw:
+                    if (
+                        isinstance(entry, (list, tuple))
+                        and len(entry) >= 1
+                        and isinstance(entry[0], str)
+                        and Path(entry[0]).is_file()
+                    ):
+                        cap = str(entry[1]) if len(entry) >= 2 else ""
+                        valid_gal.append([entry[0], cap])
+                    else:
+                        dirty = True
+                state["outputs"]["qwen_gallery"] = valid_gal
+            if isinstance(raw_outputs.get("status_text"), str):
+                state["outputs"]["status_text"] = raw_outputs["status_text"]
+            prog_html = raw_outputs.get("progress_html")
+            prog_state = raw_outputs.get("progress_state")
+            if isinstance(prog_html, str) and prog_html.strip():
+                detected = _extract_progress_state(prog_html)
+                if prog_state == "running" or detected == "running":
+                    state["outputs"]["progress_html"] = render_progress_html(
+                        "Bereit",
+                        "Vorheriger Server-Lauf wurde beendet – Einstellungen & Ergebnisse wurden wiederhergestellt.",
+                        percent=0.0,
+                        state="idle",
+                    )
+                    state["outputs"]["progress_state"] = "idle"
+                    if not state["outputs"]["status_text"]:
+                        state["outputs"]["status_text"] = (
+                            "Server neu gestartet – vorheriger Job war nicht mehr aktiv."
+                        )
+                    dirty = True
+                else:
+                    state["outputs"]["progress_html"] = prog_html
+                    state["outputs"]["progress_state"] = (
+                        prog_state if isinstance(prog_state, str) else detected
+                    )
+
+        return state, dirty
+
+    def _load_from_disk(self) -> dict[str, Any]:
+        if not self.state_file.is_file():
+            return self._default_state()
+        try:
+            raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            return self._default_state()
+        if not isinstance(raw, dict):
+            return self._default_state()
+        cleaned, dirty = self._validate_and_clean(raw)
+        if dirty:
+            try:
+                _atomic_write_json(self.state_file, cleaned)
+            except OSError:
+                pass
+        return cleaned
+
+    def _persist_unlocked(self) -> None:
+        _atomic_write_json(self.state_file, self._state)
+
+    def get_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return copy.deepcopy(self._state)
+
+    def update_settings(self, **kwargs: Any) -> None:
+        with self._lock:
+            changed = False
+            settings = self._state["settings"]
+            for key, value in kwargs.items():
+                if key not in settings:
+                    continue
+                if key == "h3_variant":
+                    value = _normalize_h3_variant(value)
+                elif key == "qwen_resolution":
+                    try:
+                        value = int(value) if value is not None else QWEN_DEFAULT_RESOLUTION
+                    except (TypeError, ValueError):
+                        value = QWEN_DEFAULT_RESOLUTION
+                elif key == "viewer_limit":
+                    if value != "Alle":
+                        try:
+                            value = int(value)
+                        except (TypeError, ValueError):
+                            value = 50
+                elif key in ("qwen_realism", "qwen_turbo", "h3_audio_enabled", "viewer_autorefresh"):
+                    value = bool(value)
+                if settings[key] != value:
+                    settings[key] = value
+                    changed = True
+            if changed:
+                self._persist_unlocked()
+
+    def update_outputs(self, persist: bool = True, **kwargs: Any) -> None:
+        with self._lock:
+            changed = False
+            outputs = self._state["outputs"]
+            for key, value in kwargs.items():
+                if key not in outputs:
+                    continue
+                if outputs[key] != value:
+                    outputs[key] = value
+                    changed = True
+            if "progress_html" in kwargs and "progress_state" not in kwargs:
+                new_ps = _extract_progress_state(str(kwargs["progress_html"] or ""))
+                if outputs["progress_state"] != new_ps:
+                    outputs["progress_state"] = new_ps
+                    changed = True
+            if persist and changed:
+                self._persist_unlocked()
+
+    def save_input_image(self, slot: str, image: Image.Image | None) -> str | None:
+        """Persist an input PIL image under inputs/{slot}_{uid8}.png, or clear slot if None."""
+        state_key = slot if slot.endswith("_path") else f"{slot}_path"
+        prefix = state_key[:-5]
+        with self._lock:
+            if image is None:
+                self._state["inputs"][state_key] = None
+                _cleanup_glob(self.inputs_dir, f"{prefix}_*.png")
+                self._persist_unlocked()
+                return None
+            self.inputs_dir.mkdir(parents=True, exist_ok=True)
+            mode = "L" if prefix == "qwen_mask_override" else "RGB"
+            img_conv = image.convert(mode)
+            target = self.inputs_dir / f"{prefix}_{uuid.uuid4().hex[:8]}.png"
+            _atomic_save_pil(img_conv, target, fmt="PNG")
+            _cleanup_glob(self.inputs_dir, f"{prefix}_*.png", keep={str(target)})
+            self._state["inputs"][state_key] = str(target)
+            self._persist_unlocked()
+            return str(target)
+
+    def save_painted_mask_data_url(self, data_url: str | None) -> str | None:
+        """Decode and persist the canvas mask data URL, or remove it if empty."""
+        with self._lock:
+            if not data_url or not str(data_url).strip():
+                self._state["inputs"]["qwen_mask_painted_path"] = None
+                _cleanup_glob(self.inputs_dir, "qwen_mask_painted_*.png")
+                self._persist_unlocked()
+                return None
+            mask_img = decode_mask_data_url(data_url)
+            if mask_img is None or mask_img.getbbox() is None:
+                self._state["inputs"]["qwen_mask_painted_path"] = None
+                _cleanup_glob(self.inputs_dir, "qwen_mask_painted_*.png")
+                self._persist_unlocked()
+                return None
+            self.inputs_dir.mkdir(parents=True, exist_ok=True)
+            target = self.inputs_dir / f"qwen_mask_painted_{uuid.uuid4().hex[:8]}.png"
+            _atomic_save_pil(mask_img.convert("L"), target, fmt="PNG")
+            _cleanup_glob(self.inputs_dir, "qwen_mask_painted_*.png", keep={str(target)})
+            self._state["inputs"]["qwen_mask_painted_path"] = str(target)
+            self._persist_unlocked()
+            return str(target)
+
+    def get_painted_mask_data_url(self) -> str:
+        """Return persisted painted mask as a PNG data URL for canvas restore, or ''."""
+        with self._lock:
+            mask_path = self._state["inputs"].get("qwen_mask_painted_path")
+        if not mask_path or not Path(mask_path).is_file():
+            return ""
+        try:
+            with Image.open(mask_path) as im:
+                buf = BytesIO()
+                im.convert("L").save(buf, format="PNG")
+            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+            return f"data:image/png;base64,{encoded}"
+        except OSError:
+            return ""
+
+    def get_mask_editor_bg_data_url(self) -> str:
+        """Return downscaled JPEG data URL of the persisted Qwen primary image, or ''."""
+        with self._lock:
+            img_path = self._state["inputs"].get("qwen_image_path")
+        if not img_path or not Path(img_path).is_file():
+            return ""
+        try:
+            with Image.open(img_path) as im:
+                preview = make_editor_preview(im)
+            return image_to_data_url(preview)
+        except OSError:
+            return ""
+
+    def save_bulk_files(self, bulk_files: Any) -> list[str]:
+        """Copy uploaded bulk images atomically into inputs/bulk/{uid8}/ and update state."""
+        resolved = _resolve_qwen_bulk_files(bulk_files)
+        with self._lock:
+            if not resolved:
+                self._state["inputs"]["qwen_bulk_paths"] = []
+                _cleanup_glob(self.bulk_dir, "*")
+                self._persist_unlocked()
+                return []
+            existing_paths = list(self._state["inputs"].get("qwen_bulk_paths") or [])
+            try:
+                resolved_norm = [str(p.resolve()) for _, p in resolved]
+                existing_norm = [str(Path(p).resolve()) for p in existing_paths]
+            except OSError:
+                resolved_norm = []
+                existing_norm = []
+            if resolved_norm and resolved_norm == existing_norm:
+                return existing_paths
+            batch_dir = self.bulk_dir / uuid.uuid4().hex[:8]
+            batch_dir.mkdir(parents=True, exist_ok=True)
+            saved_paths: list[str] = []
+            for idx, (orig_name, src_path) in enumerate(resolved):
+                dst_path = batch_dir / f"{idx + 1:03d}_{_safe_filename(orig_name)}"
+                _atomic_copy_file(src_path, dst_path)
+                saved_paths.append(str(dst_path))
+            _cleanup_glob(self.bulk_dir, "*", keep={str(batch_dir)})
+            self._state["inputs"]["qwen_bulk_paths"] = saved_paths
+            self._persist_unlocked()
+            return list(saved_paths)
+
+    def clear_bulk_files(self) -> None:
+        with self._lock:
+            self._state["inputs"]["qwen_bulk_paths"] = []
+            _cleanup_glob(self.bulk_dir, "*")
+            self._persist_unlocked()
+
+    def save_result_image(
+        self,
+        target_name: str,
+        image: Image.Image,
+        cleanup_pattern: str | None = None,
+        keep: set[str] | None = None,
+    ) -> str:
+        """Save a generated PIL image atomically under results/."""
+        with self._lock:
+            self.results_dir.mkdir(parents=True, exist_ok=True)
+            dst = self.results_dir / target_name
+            _atomic_save_pil(image.convert("RGB"), dst, fmt="PNG")
+            if cleanup_pattern:
+                keep_set = set(keep or ())
+                keep_set.add(str(dst))
+                _cleanup_glob(self.results_dir, cleanup_pattern, keep=keep_set)
+            return str(dst)
+
+    def save_result_file(
+        self,
+        target_name: str,
+        src_path: Path,
+        cleanup_pattern: str | None = None,
+    ) -> str:
+        """Copy a generated binary file (ZIP/MP4) atomically under results/."""
+        with self._lock:
+            self.results_dir.mkdir(parents=True, exist_ok=True)
+            dst = self.results_dir / target_name
+            _atomic_copy_file(src_path, dst)
+            if cleanup_pattern:
+                _cleanup_glob(self.results_dir, cleanup_pattern, keep={str(dst)})
+            return str(dst)
+
+    def reset_inputs_and_settings(self) -> dict[str, Any]:
+        """Reset settings and uploaded inputs to defaults without touching OUTPUT_DIR."""
+        with self._lock:
+            fresh = self._default_state()
+            self._state["settings"] = fresh["settings"]
+            self._state["inputs"] = fresh["inputs"]
+            self._state["outputs"]["progress_html"] = _default_idle_progress_html()
+            self._state["outputs"]["progress_state"] = "idle"
+            self._state["outputs"]["status_text"] = (
+                "Eingaben & Einstellungen auf Standard zurückgesetzt (/workspace/output blieb unverändert)."
+            )
+            _cleanup_glob(self.inputs_dir, "*")
+            self._persist_unlocked()
+            return copy.deepcopy(self._state)
+
+
+class SingleSessionJobManager:
+    """Decoupled server-side background job manager shared across all connected devices."""
+
+    SESSION_KEY = "single_session"
+
+    def __init__(self, store: SingleSessionStore) -> None:
+        self.store = store
+        self._lock = threading.RLock()
+        self._thread: threading.Thread | None = None
+        self._running = False
+        self._job_label = ""
+        self._status_rev = 0
+        self._media_rev = 0
+        self._enhance_rev = 0
+        self._cancel_event = _get_cancel_event(self.SESSION_KEY)
+        snap = store.get_snapshot()
+        self._progress_html: str = snap["outputs"]["progress_html"]
+        self._status_text: str = snap["outputs"]["status_text"]
+
+    def is_running(self) -> bool:
+        with self._lock:
+            return self._running
+
+    def active_job_label(self) -> str:
+        with self._lock:
+            return self._job_label
+
+    def get_revs(self) -> tuple[int, int, int]:
+        with self._lock:
+            return self._status_rev, self._media_rev, self._enhance_rev
+
+    def get_live_state(self) -> dict[str, Any]:
+        snap = self.store.get_snapshot()
+        with self._lock:
+            return {
+                "status_rev": self._status_rev,
+                "media_rev": self._media_rev,
+                "enhance_rev": self._enhance_rev,
+                "running": self._running,
+                "job_label": self._job_label,
+                "progress_html": self._progress_html,
+                "status_text": self._status_text,
+                "outputs": snap["outputs"],
+                "h3_prompt": snap["settings"]["h3_prompt"],
+                "h3_audio_prompt": snap["settings"]["h3_audio_prompt"],
+            }
+
+    def set_status(
+        self,
+        status_text: str,
+        progress_html: str | None = None,
+        persist: bool = True,
+    ) -> None:
+        with self._lock:
+            self._status_text = status_text
+            if progress_html is not None:
+                self._progress_html = progress_html
+            self._status_rev += 1
+            cur_html = self._progress_html
+        if persist:
+            upd: dict[str, Any] = {"status_text": status_text}
+            if progress_html is not None:
+                upd["progress_html"] = cur_html
+            self.store.update_outputs(persist=True, **upd)
+
+    def note_media_changed(self) -> None:
+        with self._lock:
+            self._media_rev += 1
+
+    def request_cancel(self, comfyui_url: str = COMFYUI_URL) -> str:
+        self._cancel_event.set()
+        with _CANCEL_LOCK:
+            for ev in _CANCEL_EVENTS.values():
+                ev.set()
+        ok, msg = interrupt_comfyui(comfyui_url)
+        if ok:
+            status = "Sofort-Abbruch an ComfyUI gesendet (/interrupt + Queue geleert) – laufender Step wird umgehend unterbrochen..."
+        else:
+            status = f"Abbruch-Signal lokal gesetzt, aber ComfyUI /interrupt fehlgeschlagen ({msg})."
+        self.set_status(status, persist=True)
+        return status
+
+    def wait_for_idle(self, timeout: float = 5.0) -> bool:
+        """Wait for the active background thread to terminate (useful in tests)."""
+        with self._lock:
+            t = self._thread
+        if t is None:
+            return True
+        t.join(timeout=timeout)
+        return not t.is_alive()
+
+    def _begin_job(self, label: str, initial_detail: str) -> str | None:
+        """Atomically reserve the single worker slot, or return None if busy."""
+        with self._lock:
+            if self._running:
+                return None
+            self._running = True
+            self._job_label = label
+            self._cancel_event = _get_cancel_event(self.SESSION_KEY)
+            self._cancel_event.clear()
+            with _CANCEL_LOCK:
+                for ev in _CANCEL_EVENTS.values():
+                    ev.clear()
+            job_id = uuid.uuid4().hex[:8]
+            self._progress_html = render_progress_html(
+                label,
+                detail=initial_detail,
+                percent=2.0,
+                elapsed_s=0.0,
+                state="running",
+            )
+            self._status_text = f"Starte {label}..."
+            self._status_rev += 1
+            cur_html = self._progress_html
+            cur_status = self._status_text
+        self.store.update_outputs(
+            persist=True,
+            progress_html=cur_html,
+            progress_state="running",
+            status_text=cur_status,
+        )
+        return job_id
+
+    def _finish_job(self, job_id: str, final_err: Exception | None = None) -> None:
+        del job_id
+        with self._lock:
+            if final_err is not None:
+                self._progress_html = render_progress_html(
+                    self._job_label or "Job",
+                    detail="Hintergrund-Ausführung fehlgeschlagen",
+                    percent=0.0,
+                    state="error",
+                )
+                self._status_text = f"FEHLER ({self._job_label}):\n{final_err}"
+                self._status_rev += 1
+            final_html = self._progress_html
+            final_status = self._status_text
+            self._running = False
+            self._job_label = ""
+            self._thread = None
+        self.store.update_outputs(
+            persist=True,
+            progress_html=final_html,
+            progress_state=_extract_progress_state(final_html),
+            status_text=final_status,
+        )
+
+    def _busy_response(self) -> tuple[str, str]:
+        with self._lock:
+            msg = (
+                f"Es läuft bereits ein Job ({self._job_label or 'aktiv'}) – "
+                "bitte warten oder zuerst „■ Abbrechen“ klicken."
+            )
+            return self._progress_html, msg
+
+    def start_qwen_edit(
+        self,
+        unet_name: str,
+        realism_boost: bool,
+        inpaint_mode: str,
+        primary_image: Any,
+        bulk_files: Any,
+        painted_mask_data: str | None,
+        mask_override: Any,
+        mask_prompt: str,
+        mask_index: str,
+        mask_blur: int | float,
+        mask_grow: int | float,
+        ref_image: Any,
+        prompt_text: str,
+        negative_prompt: str,
+        lora_1: str,
+        strength_1: float,
+        lora_2: str,
+        strength_2: float,
+        steps: int | float,
+        cfg: float,
+        sampler_name: str,
+        scheduler: str,
+        cfg_norm_strength: float,
+        denoise: float,
+        seed_input: int | float,
+        num_generations: int | float,
+        resolution: int | float,
+        cache_dtype: str,
+    ) -> tuple[str, str]:
+        """Start run_qwen_edit in a background thread decoupled from browser connections."""
+        job_id = self._begin_job("Qwen-Image-2.1 (Bild-Edit / T2I)", "Job wird gestartet...")
+        if job_id is None:
+            return self._busy_response()
+
+        self.store.update_settings(
+            qwen_unet=unet_name,
+            qwen_realism=realism_boost,
+            qwen_mode=inpaint_mode,
+            qwen_mask_prompt=mask_prompt or "",
+            qwen_mask_index=mask_index or "",
+            qwen_mask_blur=mask_blur,
+            qwen_mask_grow=mask_grow,
+            qwen_prompt=prompt_text or "",
+            qwen_neg_prompt=negative_prompt or "",
+            qwen_lora_1=lora_1,
+            qwen_strength_1=strength_1,
+            qwen_lora_2=lora_2,
+            qwen_strength_2=strength_2,
+            qwen_steps=steps,
+            qwen_cfg=cfg,
+            qwen_sampler=sampler_name,
+            qwen_scheduler=scheduler,
+            qwen_cfg_norm=cfg_norm_strength,
+            qwen_denoise=denoise,
+            qwen_seed=seed_input,
+            qwen_num_generations=num_generations,
+            qwen_resolution=resolution,
+            qwen_cache_dtype=cache_dtype,
+        )
+
+        img_copy = _pil_from_any(primary_image)
+        ref_copy = _pil_from_any(ref_image)
+        mask_ov_copy = _pil_from_any(mask_override)
+        if mask_ov_copy is not None:
+            mask_ov_copy = mask_ov_copy.convert("L")
+        if inpaint_mode == QWEN_MODE_INPAINT_MANUAL and painted_mask_data:
+            self.store.save_painted_mask_data_url(painted_mask_data)
+        mask_data_copy = painted_mask_data or self.store.get_painted_mask_data_url()
+
+        bulk_paths: list[str] = []
+        resolved_bulk = _resolve_qwen_bulk_files(bulk_files)
+        if resolved_bulk:
+            bulk_paths = self.store.save_bulk_files(bulk_files)
+        else:
+            bulk_paths = list(self.store.get_snapshot()["inputs"].get("qwen_bulk_paths") or [])
+
+        def _worker() -> None:
+            saved_gallery: list[list[str]] = []
+            saved_gallery_keep: set[str] = set()
+            latest_seq = 0
+            mask_seq = 0
+            err: Exception | None = None
+            try:
+                gen = run_qwen_edit(
+                    unet_name=unet_name,
+                    realism_boost=realism_boost,
+                    inpaint_mode=inpaint_mode,
+                    primary_image=img_copy,
+                    bulk_files=bulk_paths,
+                    painted_mask_data=mask_data_copy,
+                    mask_override=mask_ov_copy,
+                    mask_prompt=mask_prompt,
+                    mask_index=mask_index,
+                    mask_blur=mask_blur,
+                    mask_grow=mask_grow,
+                    ref_image=ref_copy,
+                    prompt_text=prompt_text,
+                    negative_prompt=negative_prompt,
+                    lora_1=lora_1,
+                    strength_1=strength_1,
+                    lora_2=lora_2,
+                    strength_2=strength_2,
+                    steps=steps,
+                    cfg=cfg,
+                    sampler_name=sampler_name,
+                    scheduler=scheduler,
+                    cfg_norm_strength=cfg_norm_strength,
+                    denoise=denoise,
+                    seed_input=seed_input,
+                    num_generations=num_generations,
+                    resolution=resolution,
+                    cache_dtype=cache_dtype,
+                    session_id=self.SESSION_KEY,
+                    progress=_noop_progress,
+                )
+                for latest_img, gallery_items, _last_state, mask_prev, zip_upd, p_html, s_msg in gen:
+                    media_changed = False
+                    out_updates: dict[str, Any] = {}
+
+                    if isinstance(latest_img, Image.Image):
+                        latest_seq += 1
+                        latest_path = self.store.save_result_image(
+                            f"qwen_latest_{job_id}_{latest_seq:03d}.png",
+                            latest_img,
+                            cleanup_pattern="qwen_latest_*.png",
+                        )
+                        out_updates["latest_qwen_image_path"] = latest_path
+                        media_changed = True
+
+                    if isinstance(gallery_items, list) and len(gallery_items) > len(saved_gallery):
+                        for idx in range(len(saved_gallery), len(gallery_items)):
+                            item = gallery_items[idx]
+                            if not isinstance(item, (list, tuple)) or not item:
+                                continue
+                            g_img, g_cap = item[0], (str(item[1]) if len(item) > 1 else "")
+                            if isinstance(g_img, Image.Image):
+                                g_path = self.store.save_result_image(
+                                    f"qwen_gallery_{job_id}_{idx:03d}.png",
+                                    g_img,
+                                )
+                                saved_gallery_keep.add(g_path)
+                                saved_gallery.append([g_path, g_cap])
+                            elif isinstance(g_img, str) and Path(g_img).is_file():
+                                saved_gallery_keep.add(g_img)
+                                saved_gallery.append([g_img, g_cap])
+                        if saved_gallery:
+                            _cleanup_glob(
+                                self.store.results_dir,
+                                "qwen_gallery_*.png",
+                                keep=saved_gallery_keep,
+                            )
+                            out_updates["qwen_gallery"] = list(saved_gallery)
+                            media_changed = True
+
+                    if isinstance(mask_prev, Image.Image):
+                        mask_seq += 1
+                        mp_path = self.store.save_result_image(
+                            f"qwen_mask_preview_{job_id}_{mask_seq:03d}.png",
+                            mask_prev,
+                            cleanup_pattern="qwen_mask_preview_*.png",
+                        )
+                        out_updates["qwen_mask_preview_path"] = mp_path
+                        media_changed = True
+
+                    if _is_gr_update(zip_upd) and _gr_update_has_value(zip_upd):
+                        z_val = zip_upd.get("value")
+                        if isinstance(z_val, str) and Path(z_val).is_file():
+                            saved_zip = self.store.save_result_file(
+                                f"qwen_bulk_{job_id}.zip",
+                                Path(z_val),
+                                cleanup_pattern="qwen_bulk_*.zip",
+                            )
+                            out_updates["qwen_bulk_zip_path"] = saved_zip
+                            media_changed = True
+                        elif z_val is None and _gr_update_visible(zip_upd) is False:
+                            prev_zip = self.store.get_snapshot()["outputs"].get("qwen_bulk_zip_path")
+                            if prev_zip is not None:
+                                _cleanup_glob(self.store.results_dir, "qwen_bulk_*.zip")
+                                out_updates["qwen_bulk_zip_path"] = None
+                                media_changed = True
+
+                    if out_updates:
+                        self.store.update_outputs(
+                            persist=True,
+                            progress_html=p_html,
+                            status_text=s_msg,
+                            **out_updates,
+                        )
+                    with self._lock:
+                        self._progress_html = p_html
+                        self._status_text = s_msg
+                        self._status_rev += 1
+                        if media_changed:
+                            self._media_rev += 1
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
+                self._finish_job(job_id, final_err=err)
+
+        t = threading.Thread(target=_worker, name=f"qwen-job-{job_id}", daemon=True)
+        with self._lock:
+            self._thread = t
+            cur_html, cur_status = self._progress_html, self._status_text
+        t.start()
+        return cur_html, cur_status
+
+    def start_qwen_mask_preview(
+        self,
+        primary_image: Any,
+        bulk_files: Any,
+        mask_prompt: str,
+        mask_index: str,
+        mask_blur: int | float,
+        mask_grow: int | float,
+    ) -> tuple[str, str]:
+        """Start Florence-2 + SAM2 auto-mask preview in a background thread."""
+        job_id = self._begin_job("Auto-Maske (Florence-2 + SAM2)", "Starte Auto-Maske...")
+        if job_id is None:
+            return self._busy_response()
+
+        self.store.update_settings(
+            qwen_mask_prompt=mask_prompt or "",
+            qwen_mask_index=mask_index or "",
+            qwen_mask_blur=mask_blur,
+            qwen_mask_grow=mask_grow,
+        )
+        img_copy = _pil_from_any(primary_image)
+        resolved_bulk = _resolve_qwen_bulk_files(bulk_files)
+        bulk_paths = (
+            self.store.save_bulk_files(bulk_files)
+            if resolved_bulk
+            else list(self.store.get_snapshot()["inputs"].get("qwen_bulk_paths") or [])
+        )
+
+        def _worker() -> None:
+            err: Exception | None = None
+            try:
+                gen = run_qwen_auto_mask_preview(
+                    primary_image=img_copy,
+                    bulk_files=bulk_paths,
+                    mask_prompt=mask_prompt,
+                    mask_index=mask_index,
+                    mask_blur=mask_blur,
+                    mask_grow=mask_grow,
+                    session_id=self.SESSION_KEY,
+                    progress=_noop_progress,
+                )
+                for mask_img, p_html, s_msg in gen:
+                    media_changed = False
+                    out_updates: dict[str, Any] = {}
+                    if isinstance(mask_img, Image.Image):
+                        mp_path = self.store.save_result_image(
+                            f"qwen_mask_preview_{job_id}.png",
+                            mask_img,
+                            cleanup_pattern="qwen_mask_preview_*.png",
+                        )
+                        out_updates["qwen_mask_preview_path"] = mp_path
+                        media_changed = True
+                    if out_updates:
+                        self.store.update_outputs(
+                            persist=True,
+                            progress_html=p_html,
+                            status_text=s_msg,
+                            **out_updates,
+                        )
+                    with self._lock:
+                        self._progress_html = p_html
+                        self._status_text = s_msg
+                        self._status_rev += 1
+                        if media_changed:
+                            self._media_rev += 1
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
+                self._finish_job(job_id, final_err=err)
+
+        t = threading.Thread(target=_worker, name=f"mask-job-{job_id}", daemon=True)
+        with self._lock:
+            self._thread = t
+            cur_html, cur_status = self._progress_html, self._status_text
+        t.start()
+        return cur_html, cur_status
+
+    def start_h3_i2v(
+        self,
+        start_image: Any,
+        last_image: Any,
+        prompt_text: str,
+        audio_prompt: str,
+        negative_prompt: str,
+        variant: str,
+        enable_audio: bool,
+        duration_s: float,
+        resolution_preset: str,
+        aspect_preset: str,
+        steps: int | float,
+        cfg: float,
+        sampler: str,
+        scheduler: str,
+        seed_input: int | float,
+    ) -> tuple[str, str]:
+        """Start MiniMax H3 video generation in a background thread."""
+        norm_variant = _normalize_h3_variant(variant)
+        audio_on = bool(enable_audio)
+        label = (
+            "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
+            if audio_on
+            else "MiniMax H3 · 10Eros-Max (Bild → Video, ohne Ton)"
+        )
+        job_id = self._begin_job(label, "Starte Videogenerierung...")
+        if job_id is None:
+            return self._busy_response()
+
+        self.store.update_settings(
+            h3_prompt=prompt_text or "",
+            h3_audio_prompt=audio_prompt or "",
+            h3_neg_prompt=negative_prompt or "",
+            h3_variant=norm_variant,
+            h3_audio_enabled=audio_on,
+            h3_duration=duration_s,
+            h3_resolution=resolution_preset,
+            h3_aspect=aspect_preset,
+            h3_steps=steps,
+            h3_cfg=cfg,
+            h3_sampler=sampler,
+            h3_scheduler=scheduler,
+            h3_seed=seed_input,
+        )
+
+        first_copy = _pil_from_any(start_image)
+        last_copy = _pil_from_any(last_image)
+
+        def _worker() -> None:
+            err: Exception | None = None
+            try:
+                gen = run_h3_i2v(
+                    start_image=first_copy,
+                    last_image=last_copy,
+                    prompt_text=prompt_text,
+                    audio_prompt=audio_prompt,
+                    negative_prompt=negative_prompt,
+                    variant=norm_variant,
+                    enable_audio=audio_on,
+                    duration_s=duration_s,
+                    resolution_preset=resolution_preset,
+                    aspect_preset=aspect_preset,
+                    steps=steps,
+                    cfg=cfg,
+                    sampler=sampler,
+                    scheduler=scheduler,
+                    seed_input=seed_input,
+                    session_id=self.SESSION_KEY,
+                    progress=_noop_progress,
+                )
+                for video_path, p_html, s_msg in gen:
+                    media_changed = False
+                    out_updates: dict[str, Any] = {}
+                    if isinstance(video_path, str) and video_path and Path(video_path).is_file():
+                        ext = Path(video_path).suffix or ".mp4"
+                        saved_vid = self.store.save_result_file(
+                            f"h3_video_{job_id}{ext}",
+                            Path(video_path),
+                            cleanup_pattern="h3_video_*",
+                        )
+                        out_updates["h3_video_path"] = saved_vid
+                        media_changed = True
+                    if out_updates:
+                        self.store.update_outputs(
+                            persist=True,
+                            progress_html=p_html,
+                            status_text=s_msg,
+                            **out_updates,
+                        )
+                    with self._lock:
+                        self._progress_html = p_html
+                        self._status_text = s_msg
+                        self._status_rev += 1
+                        if media_changed:
+                            self._media_rev += 1
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
+                self._finish_job(job_id, final_err=err)
+
+        t = threading.Thread(target=_worker, name=f"h3-job-{job_id}", daemon=True)
+        with self._lock:
+            self._thread = t
+            cur_html, cur_status = self._progress_html, self._status_text
+        t.start()
+        return cur_html, cur_status
+
+    def start_h3_enhance(
+        self,
+        start_image: Any,
+        last_image: Any,
+        prompt_text: str,
+        audio_prompt: str,
+        duration_s: float,
+        enable_audio: bool,
+    ) -> tuple[str, str]:
+        """Run the local VLM prompt enhancer in a background thread."""
+        job_id = self._begin_job("Prompt-KI (MiniMax H3)", "Analysiere Startbild & Stichworte...")
+        if job_id is None:
+            return self._busy_response()
+
+        first_copy = _pil_from_any(start_image)
+        last_copy = _pil_from_any(last_image)
+
+        def _worker() -> None:
+            err: Exception | None = None
+            try:
+                gen = enhance_h3_prompt(
+                    start_image=first_copy,
+                    last_image=last_copy,
+                    prompt_text=prompt_text,
+                    audio_prompt=audio_prompt,
+                    duration_s=duration_s,
+                    enable_audio=enable_audio,
+                )
+                for new_vid_upd, new_aud_upd, s_msg in gen:
+                    if self._cancel_event.is_set():
+                        cancel_html = render_progress_html(
+                            "Prompt-KI (MiniMax H3)",
+                            detail="Abgebrochen",
+                            percent=0.0,
+                            state="cancelled",
+                        )
+                        with self._lock:
+                            self._progress_html = cancel_html
+                            self._status_text = "Prompt-Verbesserung abgebrochen."
+                            self._status_rev += 1
+                        break
+                    enhanced_changed = False
+                    setting_updates: dict[str, Any] = {}
+                    if _gr_update_has_value(new_vid_upd):
+                        setting_updates["h3_prompt"] = str(new_vid_upd["value"] or "")
+                        enhanced_changed = True
+                    elif isinstance(new_vid_upd, str) and new_vid_upd:
+                        setting_updates["h3_prompt"] = new_vid_upd
+                        enhanced_changed = True
+                    if _gr_update_has_value(new_aud_upd):
+                        setting_updates["h3_audio_prompt"] = str(new_aud_upd["value"] or "")
+                        enhanced_changed = True
+                    elif isinstance(new_aud_upd, str) and new_aud_upd:
+                        setting_updates["h3_audio_prompt"] = new_aud_upd
+                        enhanced_changed = True
+                    if setting_updates:
+                        self.store.update_settings(**setting_updates)
+
+                    if enhanced_changed:
+                        p_html = render_progress_html(
+                            "Prompt-KI (MiniMax H3)",
+                            detail="Prompt verbessert & gespeichert",
+                            percent=100.0,
+                            state="done",
+                        )
+                    elif str(s_msg).startswith("FEHLER") or str(s_msg).startswith("Bitte zuerst"):
+                        p_html = render_progress_html(
+                            "Prompt-KI (MiniMax H3)",
+                            detail=str(s_msg)[:120],
+                            percent=0.0,
+                            state="error" if str(s_msg).startswith("FEHLER") else "idle",
+                        )
+                    else:
+                        p_html = render_progress_html(
+                            "Prompt-KI (MiniMax H3)",
+                            detail=str(s_msg)[:120],
+                            percent=40.0,
+                            state="running",
+                        )
+                    with self._lock:
+                        self._progress_html = p_html
+                        self._status_text = s_msg
+                        self._status_rev += 1
+                        if enhanced_changed:
+                            self._enhance_rev += 1
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
+                self._finish_job(job_id, final_err=err)
+
+        t = threading.Thread(target=_worker, name=f"enhance-job-{job_id}", daemon=True)
+        with self._lock:
+            self._thread = t
+            cur_html, cur_status = self._progress_html, self._status_text
+        t.start()
+        return cur_html, cur_status
+
+
+_SESSION_STORE = SingleSessionStore(UI_STATE_DIR)
+_JOB_MANAGER = SingleSessionJobManager(_SESSION_STORE)
+
+
+def _persist_setting(key: str, value: Any) -> None:
+    """Persist a single scalar UI setting to the global SingleSessionStore."""
+    _SESSION_STORE.update_settings(**{key: value})
+
+
+def _apply_qwen_preset_and_persist(preset: str, current_denoise: float | None = None) -> tuple[Any, ...]:
+    """Apply a Qwen preset and immediately persist every changed setting to disk."""
+    res = apply_qwen_preset(preset, current_denoise)
+    key_order = (
+        "qwen_lora_1",
+        "qwen_strength_1",
+        "qwen_lora_2",
+        "qwen_strength_2",
+        "qwen_steps",
+        "qwen_cfg",
+        "qwen_sampler",
+        "qwen_scheduler",
+        "qwen_cfg_norm",
+        "qwen_realism",
+        "qwen_neg_prompt",
+        "qwen_resolution",
+        "qwen_unet",
+        "qwen_prompt",
+        "qwen_cache_dtype",
+        "qwen_num_generations",
+        "qwen_denoise",
+        "qwen_turbo",
+    )
+    updates: dict[str, Any] = {}
+    for key, item in zip(key_order, res[:-1]):
+        has_val, val = _extract_update_value(item)
+        if has_val:
+            updates[key] = val
+    if updates:
+        _SESSION_STORE.update_settings(**updates)
+    status = str(res[-1])
+    if not _JOB_MANAGER.is_running():
+        _JOB_MANAGER.set_status(status, persist=True)
+    return res
+
+
+def _toggle_qwen_turbo_and_persist(turbo_enabled: bool) -> tuple[Any, ...]:
+    """Toggle Qwen 8-step Turbo mode and persist all updated parameters."""
+    res = toggle_qwen_turbo(turbo_enabled)
+    key_order = (
+        "qwen_lora_2",
+        "qwen_strength_2",
+        "qwen_steps",
+        "qwen_cfg",
+        "qwen_sampler",
+        "qwen_scheduler",
+    )
+    updates: dict[str, Any] = {"qwen_turbo": bool(turbo_enabled)}
+    for key, item in zip(key_order, res[:-1]):
+        has_val, val = _extract_update_value(item)
+        if has_val:
+            updates[key] = val
+    _SESSION_STORE.update_settings(**updates)
+    status = str(res[-1])
+    if not _JOB_MANAGER.is_running():
+        _JOB_MANAGER.set_status(status, persist=True)
+    return res
+
+
+def _on_h3_variant_input_and_persist(variant: str) -> tuple[Any, Any, Any, str]:
+    """Switch MiniMax H3 Turbo/Quality settings and persist them."""
+    norm = _normalize_h3_variant(variant)
+    if norm == H3_VARIANT_QUALITY:
+        steps, sampler, scheduler = H3_QUALITY_STEPS, H3_QUALITY_SAMPLER, H3_QUALITY_SCHEDULER
+        status = "MiniMax H3 Modus: Qualität (ohne Turbo, 20 Steps, res_multistep/simple)"
+    else:
+        steps, sampler, scheduler = H3_TURBO_STEPS, H3_TURBO_SAMPLER, H3_TURBO_SCHEDULER
+        status = "MiniMax H3 Modus: Turbo (8 Steps, euler/simple)"
+    _SESSION_STORE.update_settings(
+        h3_variant=norm,
+        h3_steps=steps,
+        h3_sampler=sampler,
+        h3_scheduler=scheduler,
+    )
+    if not _JOB_MANAGER.is_running():
+        _JOB_MANAGER.set_status(status, persist=True)
+    return (
+        gr.update(value=steps),
+        gr.update(value=sampler),
+        gr.update(value=scheduler),
+        status,
+    )
+
+
+def _on_h3_audio_input_and_persist(enabled: bool) -> tuple[Any, Any]:
+    """Toggle native H3 audio generation and persist the choice."""
+    on = bool(enabled)
+    _SESSION_STORE.update_settings(h3_audio_enabled=on)
+    return (
+        gr.update(visible=on),
+        gr.update(value=H3_RUN_LABEL_WITH_AUDIO if on else H3_RUN_LABEL_NO_AUDIO),
+    )
+
+
+def _on_qwen_image_input(image: Image.Image | None, mode: str) -> str:
+    """Persist <image1>, clear obsolete painted mask, and update mask editor preview if active."""
+    _SESSION_STORE.save_input_image("qwen_image", image)
+    _SESSION_STORE.save_painted_mask_data_url(None)
+    if mode != QWEN_MODE_INPAINT_MANUAL:
+        return ""
+    if image is None:
+        return ""
+    return image_to_data_url(make_editor_preview(image))
+
+
+def _on_qwen_image_clear() -> str:
+    """Clear persisted <image1> and painted mask."""
+    _SESSION_STORE.save_input_image("qwen_image", None)
+    _SESSION_STORE.save_painted_mask_data_url(None)
+    return ""
+
+
+def _on_qwen_mode_editor_restore(mode: str) -> tuple[str, str]:
+    """Return persisted background + mask data URLs when switching into manual inpainting."""
+    if mode != QWEN_MODE_INPAINT_MANUAL:
+        return "", ""
+    return (
+        _SESSION_STORE.get_mask_editor_bg_data_url(),
+        _SESSION_STORE.get_painted_mask_data_url(),
+    )
+
+
+def _on_qwen_editor_reload(image: Image.Image | None, mode: str) -> Any:
+    """Reload <image1> into the canvas editor and reset the persisted painted mask."""
+    _SESSION_STORE.save_painted_mask_data_url(None)
+    return load_image_into_mask_editor(image, mode)
+
+
+def _on_sync_painted_mask(mask_data_url: str | None) -> None:
+    """Persist canvas mask data URL triggered by debounced client auto-sync."""
+    _SESSION_STORE.save_painted_mask_data_url(mask_data_url)
+
+
+def _on_bulk_upload(files: Any) -> None:
+    _SESSION_STORE.save_bulk_files(files)
+
+
+def _on_bulk_clear() -> None:
+    _SESSION_STORE.clear_bulk_files()
+
+
+def _on_viewer_autorefresh_input(enabled: bool) -> Any:
+    _SESSION_STORE.update_settings(viewer_autorefresh=bool(enabled))
+    return on_toggle_viewer_autorefresh(enabled)
+
+
+def _on_viewer_load_refresh(
+    prev_sig: str, current_video: str | None
+) -> tuple[Any, Any, Any, Any, Any]:
+    s = _SESSION_STORE.get_snapshot()["settings"]
+    return refresh_output_viewer(
+        filter_text=str(s.get("viewer_filter") or ""),
+        limit_choice=s.get("viewer_limit", 50),
+        prev_sig=prev_sig,
+        current_video=current_video,
+        force=True,
+    )
+
+
+def _build_studio_load_tuple(
+    snap: dict[str, Any], live: dict[str, Any]
+) -> tuple[Any, ...]:
+    """Assemble the complete 67-item UI restore tuple for demo.load and session reset."""
+    s = snap["settings"]
+    inp = snap["inputs"]
+    out = snap["outputs"]
+
+    model_val = s["model_select"]
+    is_h3 = model_val == MODEL_H3
+    qwen_mode = s["qwen_mode"]
+    is_prompt = qwen_mode == QWEN_MODE_INPAINT_PROMPT
+    is_manual = qwen_mode == QWEN_MODE_INPAINT_MANUAL
+    is_inpaint = is_prompt or is_manual
+    show_mask_preview = (not is_h3) and is_inpaint
+    audio_on = bool(s["h3_audio_enabled"])
+
+    unets = scan_qwen_unets()
+    loras = scan_qwen_loras()
+    gallery_pairs = [
+        (pair[0], pair[1])
+        for pair in (out.get("qwen_gallery") or [])
+        if isinstance(pair, (list, tuple)) and len(pair) >= 2 and Path(pair[0]).is_file()
+    ]
+    zip_path = out.get("qwen_bulk_zip_path")
+    bg_url = _SESSION_STORE.get_mask_editor_bg_data_url() if is_manual else ""
+    mask_url = _SESSION_STORE.get_painted_mask_data_url() if is_manual else ""
+    bulk_paths = list(inp.get("qwen_bulk_paths") or [])
+    sync_state = {
+        "status_rev": live["status_rev"],
+        "media_rev": live["media_rev"],
+        "enhance_rev": live["enhance_rev"],
+    }
+
+    return (
+        gr.update(value=model_val),
+        model_val,
+        gr.update(visible=not is_h3),
+        gr.update(visible=is_h3),
+        gr.update(value=out.get("latest_qwen_image_path"), visible=not is_h3),
+        gr.update(value=gallery_pairs, visible=not is_h3),
+        gr.update(value=out.get("qwen_mask_preview_path"), visible=show_mask_preview),
+        gr.update(visible=not is_h3),
+        gr.update(value=out.get("h3_video_path"), visible=is_h3),
+        gr.update(value=zip_path, visible=bool(zip_path)),
+        live["progress_html"],
+        live["status_text"],
+        gr.update(value=qwen_mode),
+        gr.update(visible=not is_manual),
+        gr.update(visible=is_prompt),
+        gr.update(visible=is_manual),
+        gr.update(visible=is_inpaint),
+        gr.update(value=inp.get("qwen_image_path")),
+        gr.update(value=bulk_paths if bulk_paths else None),
+        gr.update(value=inp.get("qwen_ref_image_path")),
+        gr.update(value=inp.get("qwen_mask_override_path")),
+        bg_url,
+        mask_url,
+        gr.update(value=s["qwen_mask_prompt"]),
+        gr.update(value=s["qwen_mask_index"]),
+        gr.update(value=s["qwen_mask_blur"]),
+        gr.update(value=s["qwen_mask_grow"]),
+        gr.update(value=s["qwen_prompt"]),
+        gr.update(choices=unets, value=s["qwen_unet"]),
+        gr.update(value=bool(s["qwen_realism"])),
+        gr.update(value=bool(s["qwen_turbo"])),
+        gr.update(value=s["qwen_denoise"]),
+        gr.update(value=s["qwen_num_generations"]),
+        gr.update(choices=loras, value=s["qwen_lora_1"]),
+        gr.update(value=s["qwen_strength_1"]),
+        gr.update(choices=loras, value=s["qwen_lora_2"]),
+        gr.update(value=s["qwen_strength_2"]),
+        gr.update(value=s["qwen_steps"]),
+        gr.update(value=s["qwen_cfg"]),
+        gr.update(value=s["qwen_seed"]),
+        gr.update(value=s["qwen_sampler"]),
+        gr.update(value=s["qwen_scheduler"]),
+        gr.update(value=s["qwen_cfg_norm"]),
+        gr.update(value=s["qwen_neg_prompt"]),
+        gr.update(value=s["qwen_resolution"]),
+        gr.update(value=s["qwen_cache_dtype"]),
+        gr.update(value=s["h3_variant"]),
+        gr.update(value=audio_on),
+        gr.update(value=s["h3_audio_prompt"], visible=audio_on),
+        gr.update(value=H3_RUN_LABEL_WITH_AUDIO if audio_on else H3_RUN_LABEL_NO_AUDIO),
+        gr.update(value=inp.get("h3_image_path")),
+        gr.update(value=inp.get("h3_last_image_path")),
+        gr.update(value=s["h3_prompt"]),
+        gr.update(value=s["h3_duration"]),
+        gr.update(value=s["h3_resolution"]),
+        gr.update(value=s["h3_aspect"]),
+        gr.update(value=s["h3_seed"]),
+        gr.update(value=s["h3_steps"]),
+        gr.update(value=s["h3_sampler"]),
+        gr.update(value=s["h3_scheduler"]),
+        gr.update(value=s["h3_cfg"]),
+        gr.update(value=s["h3_neg_prompt"]),
+        gr.update(value=s["viewer_filter"]),
+        gr.update(value=s["viewer_limit"]),
+        gr.update(value=bool(s["viewer_autorefresh"])),
+        gr.Timer(active=bool(s["viewer_autorefresh"])),
+        sync_state,
+    )
+
+
+def on_studio_load() -> tuple[Any, ...]:
+    """Restore the single persistent server session onto any newly opened browser tab."""
+    snap = _SESSION_STORE.get_snapshot()
+    live = _JOB_MANAGER.get_live_state()
+    return _build_studio_load_tuple(snap, live)
+
+
+def on_studio_sync_tick(client_sync: dict[str, int] | None) -> tuple[Any, ...]:
+    """Flicker-free 1.5s sync tick pushing live job progress, media results, and enhanced prompts."""
+    live = _JOB_MANAGER.get_live_state()
+    c = client_sync if isinstance(client_sync, dict) else {}
+    c_status = int(c.get("status_rev", -1))
+    c_media = int(c.get("media_rev", -1))
+    c_enhance = int(c.get("enhance_rev", -1))
+
+    s_rev = live["status_rev"]
+    m_rev = live["media_rev"]
+    e_rev = live["enhance_rev"]
+
+    if c_status == s_rev and c_media == m_rev and c_enhance == e_rev:
+        return (
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+        )
+
+    out = live["outputs"]
+    if m_rev != c_media:
+        gallery_pairs = [
+            (pair[0], pair[1])
+            for pair in (out.get("qwen_gallery") or [])
+            if isinstance(pair, (list, tuple)) and len(pair) >= 2 and Path(pair[0]).is_file()
+        ]
+        zip_path = out.get("qwen_bulk_zip_path")
+        latest_upd: Any = gr.update(value=out.get("latest_qwen_image_path"))
+        gallery_upd: Any = gr.update(value=gallery_pairs)
+        mask_prev_upd: Any = gr.update(value=out.get("qwen_mask_preview_path"))
+        zip_upd: Any = gr.update(value=zip_path, visible=bool(zip_path))
+        video_upd: Any = gr.update(value=out.get("h3_video_path"))
+    else:
+        latest_upd = gr.update()
+        gallery_upd = gr.update()
+        mask_prev_upd = gr.update()
+        zip_upd = gr.update()
+        video_upd = gr.update()
+
+    if s_rev != c_status:
+        prog_upd: Any = live["progress_html"]
+        status_upd: Any = live["status_text"]
+    else:
+        prog_upd = gr.update()
+        status_upd = gr.update()
+
+    if c_enhance >= 0 and e_rev != c_enhance:
+        h3_p_upd: Any = gr.update(value=live["h3_prompt"])
+        h3_a_upd: Any = gr.update(value=live["h3_audio_prompt"])
+    else:
+        h3_p_upd = gr.update()
+        h3_a_upd = gr.update()
+
+    new_sync = {
+        "status_rev": s_rev,
+        "media_rev": m_rev,
+        "enhance_rev": e_rev,
+    }
+    return (
+        latest_upd,
+        gallery_upd,
+        mask_prev_upd,
+        zip_upd,
+        video_upd,
+        prog_upd,
+        status_upd,
+        h3_p_upd,
+        h3_a_upd,
+        new_sync,
+    )
+
+
+def on_reset_session() -> tuple[Any, ...]:
+    """Reset persisted settings and uploaded inputs (never touching /workspace/output)."""
+    if _JOB_MANAGER.is_running():
+        snap = _SESSION_STORE.get_snapshot()
+        live = _JOB_MANAGER.get_live_state()
+        live["status_text"] = (
+            "Reset abgebrochen: Es läuft gerade ein Hintergrund-Job. Bitte zuerst „■ Abbrechen“ klicken."
+        )
+        return _build_studio_load_tuple(snap, live)
+    snap = _SESSION_STORE.reset_inputs_and_settings()
+    _JOB_MANAGER.set_status(
+        snap["outputs"]["status_text"],
+        progress_html=snap["outputs"]["progress_html"],
+        persist=False,
+    )
+    _JOB_MANAGER.note_media_changed()
+    live = _JOB_MANAGER.get_live_state()
+    return _build_studio_load_tuple(snap, live)
+
+
+def _sync_state_from_job_manager() -> dict[str, int]:
+    s_rev, m_rev, e_rev = _JOB_MANAGER.get_revs()
+    return {"status_rev": s_rev, "media_rev": m_rev, "enhance_rev": e_rev}
+
+
+def _on_start_qwen_edit(*args: Any) -> tuple[str, str, dict[str, int]]:
+    p_html, s_msg = _JOB_MANAGER.start_qwen_edit(*args)
+    return p_html, s_msg, _sync_state_from_job_manager()
+
+
+def _on_start_qwen_mask_preview(*args: Any) -> tuple[str, str, dict[str, int]]:
+    p_html, s_msg = _JOB_MANAGER.start_qwen_mask_preview(*args)
+    return p_html, s_msg, _sync_state_from_job_manager()
+
+
+def _on_start_h3_i2v(*args: Any) -> tuple[str, str, dict[str, int]]:
+    p_html, s_msg = _JOB_MANAGER.start_h3_i2v(*args)
+    return p_html, s_msg, _sync_state_from_job_manager()
+
+
+def _on_start_h3_enhance(*args: Any) -> tuple[str, str, dict[str, int]]:
+    p_html, s_msg = _JOB_MANAGER.start_h3_enhance(*args)
+    return p_html, s_msg, _sync_state_from_job_manager()
+
+
 def build_ui() -> gr.Blocks:
-    """Create the Gradio Blocks application for Qwen-Image-2.1 and MiniMax H3 · 10Eros-Max."""
+    """Create the single-session, mobile-friendly Gradio Blocks UI for Qwen-Image-2.1 and MiniMax H3."""
     initial_loras = scan_qwen_loras()
     initial_qwen_unets = scan_qwen_unets()
-    default_qwen_lora = (
-        QWEN_DEFAULT_LORA if QWEN_DEFAULT_LORA in initial_loras else "None"
-    )
+    snap = _SESSION_STORE.get_snapshot()
+    init_s = snap["settings"]
+    init_out = snap["outputs"]
+
+    default_model = init_s["model_select"]
+    init_is_h3 = default_model == MODEL_H3
+    default_qwen_mode = init_s["qwen_mode"]
+    init_is_prompt = default_qwen_mode == QWEN_MODE_INPAINT_PROMPT
+    init_is_manual = default_qwen_mode == QWEN_MODE_INPAINT_MANUAL
+    init_is_inpaint = init_is_prompt or init_is_manual
+    init_audio_on = bool(init_s["h3_audio_enabled"])
 
     blocks_kwargs: dict[str, Any] = {
         "title": "Qwen-Image-2.1 & MiniMax H3 Studio",
@@ -4543,136 +6505,149 @@ def build_ui() -> gr.Blocks:
         except (TypeError, ValueError):
             pass
 
-    with gr.Blocks(**blocks_kwargs) as demo:
-        session_id_state = gr.State(value=lambda: str(uuid.uuid4()))
-        last_qwen_image_state = gr.State(value=None)
-        active_model_state = gr.State(value=MODEL_QWEN)
-
-        gr.Markdown(
-            "## Qwen-Image-2.1 & MiniMax H3 · 10Eros-Max Studio (ComfyUI Backend)\n"
-            "**So funktioniert's:** ① Modell & Modus wählen → ② Bild hochladen → ③ (bei Inpainting) Maske festlegen → "
-            "④ Prompt schreiben → ⑤ Preset wählen → ⑥ Generieren. Alle Details & Knopf-Erklärungen im Tab **Hilfe & Anleitung**."
+    def _bind_scalar_setting(comp: Any, key: str, *, use_blur: bool = False) -> None:
+        comp.input(
+            fn=lambda v, _k=key: _persist_setting(_k, v),
+            inputs=[comp],
+            outputs=[],
+            trigger_mode="always_last",
+            show_progress="hidden",
         )
+        if use_blur and hasattr(comp, "blur"):
+            comp.blur(
+                fn=lambda v, _k=key: _persist_setting(_k, v),
+                inputs=[comp],
+                outputs=[],
+                queue=False,
+                show_progress="hidden",
+            )
+
+    with gr.Blocks(**blocks_kwargs) as demo:
+        last_qwen_image_state = gr.State(value=None)
+        active_model_state = gr.State(value=default_model)
+        client_sync_state = gr.State(
+            value={"status_rev": -1, "media_rev": -1, "enhance_rev": -1}
+        )
+        studio_sync_timer = gr.Timer(value=STUDIO_SYNC_INTERVAL_S, active=True)
+
+        gr.HTML(value=STUDIO_HEADER_HTML)
 
         with gr.Tabs():
             with gr.Tab("Studio (Generierung)"):
-                with gr.Row():
+                with gr.Row(elem_classes=["studio-topbar"]):
                     model_select = gr.Dropdown(
                         choices=[MODEL_QWEN, MODEL_H3],
-                        value=MODEL_QWEN,
+                        value=default_model,
                         label="Aktives Modell",
-                        info="Wechselt zwischen Qwen-Image-2.1 (Bild-Edit / T2I / Inpainting) und MiniMax H3 · 10Eros-Max (Video + Ton). Leert VRAM (/free) beim Modellwechsel.",
                         interactive=True,
                         scale=3,
                     )
                     interrupt_all_btn = gr.Button(
-                        "Sofort stoppen (ComfyUI)",
+                        "■ Stopp",
                         variant="stop",
                         scale=1,
                     )
                     free_vram_btn = gr.Button(
-                        "VRAM / RAM jetzt leeren (/free)",
+                        "VRAM leeren",
                         variant="secondary",
                         scale=1,
                     )
-                gr.Markdown(
-                    "ℹ️ **Sofort stoppen** bricht die laufende Generierung sofort ab und leert die Warteschlange (fertige Bilder bleiben). "
-                    "**VRAM / RAM jetzt leeren** entlädt alle Modelle aus dem Grafikspeicher – hilfreich bei Speicherfehlern; die nächste Generierung lädt die Modelle neu (dauert länger)."
-                )
 
                 with gr.Row():
-                    with gr.Column(scale=1):
-                        with gr.Column(visible=True) as qwen_panel:
-                            gr.Markdown("### ① Modus wählen")
+                    with gr.Column(scale=5):
+                        with gr.Column(visible=not init_is_h3) as qwen_panel:
+                            gr.Markdown(
+                                "### ① Modus & Bild",
+                                elem_classes=["studio-section-title"],
+                            )
                             qwen_mode_in = gr.Radio(
                                 choices=QWEN_MODE_CHOICES,
-                                value=QWEN_MODE_STANDARD,
+                                value=default_qwen_mode,
                                 label="Modus (Edit / Inpainting)",
-                                info="Bestimmt, ob das ganze Bild bearbeitet wird oder nur ein maskierter Bereich.",
                             )
-                            gr.Markdown(
-                                "ℹ️ **Standard:** Bearbeitet das ganze Bild (oder erzeugt ohne Bild per Text-zu-Bild). "
-                                "**Inpainting per Prompt:** Findet Objekte automatisch per englischem Begriff (z. B. `clothing`). "
-                                "**Manuelles Inpainting:** Du malst die Maske selbst mit dem roten Pinsel – alles außerhalb bleibt 100 % unverändert."
-                            )
-
-                            gr.Markdown("### ② Bild(er) hochladen")
                             qwen_image_in = gr.Image(
-                                label="Eingabebild (<image1>) – im Standard-Modus leer lassen für reines Text-zu-Bild",
+                                label="Eingabebild (<image1>) – leer lassen für T2I",
                                 type="pil",
                                 image_mode="RGB",
                                 sources=("upload", "clipboard"),
+                                height=280,
+                                elem_classes=["studio-media-in"],
                                 visible=True,
                             )
                             with gr.Accordion(
-                                "Bulk-Modus: Mehrere Bilder gleichzeitig verarbeiten (Standard & Prompt-Inpainting)",
+                                "Bulk-Modus (mehrere Bilder gleichzeitig)",
                                 open=False,
-                                visible=True,
+                                visible=not init_is_manual,
                             ) as qwen_bulk_accordion:
-                                gr.Markdown(
-                                    "ℹ️ Mehrere Bilder nacheinander verarbeiten und gemeinsam als ZIP herunterladen (nicht im manuellen Pinsel-Modus verfügbar)."
-                                )
                                 qwen_bulk_images_in = gr.File(
-                                    label="Bulk-Eingabebilder (mehrere Bilder auswählen – überschreibt Einzelbild solange befüllt)",
+                                    label="Bulk-Eingabebilder (überschreibt Einzelbild)",
                                     file_count="multiple",
                                     file_types=["image"],
                                     type="filepath",
                                 )
-                            with gr.Accordion("Optionales Referenzbild (<image2>)", open=False):
-                                gr.Markdown(
-                                    "ℹ️ Optionales zweites Bild (z. B. Outfit oder Stil) – im Prompt als `<image2>` ansprechen."
-                                )
+                            with gr.Accordion(
+                                "Referenzbild (<image2>, optional)", open=False
+                            ):
                                 qwen_ref_image_in = gr.Image(
                                     label="Referenzbild (<image2>)",
                                     type="pil",
                                     image_mode="RGB",
                                     sources=("upload", "clipboard"),
+                                    height=240,
+                                    elem_classes=["studio-media-in"],
                                 )
 
-                            with gr.Group(visible=False) as qwen_inpaint_prompt_group:
-                                gr.Markdown("### ③ Maske festlegen (Auto-Maske per Prompt)")
+                            with gr.Group(visible=init_is_prompt) as qwen_inpaint_prompt_group:
+                                gr.Markdown(
+                                    "### ② Maske (Auto-Maske per Prompt)",
+                                    elem_classes=["studio-section-title"],
+                                )
                                 with gr.Row():
                                     qwen_mask_prompt_in = gr.Textbox(
-                                        label="Masken-Prompt (Objekt für Auto-Maske)",
-                                        info="Englische Objektbezeichnung für automatische Segmentierung (z. B. clothing, shirt, dress, pants, bikini).",
-                                        value=QWEN_DEFAULT_MASK_PROMPT,
-                                        placeholder="z. B. clothing, shirt, top, dress, skirt, pants, underwear",
+                                        label="Masken-Prompt (englisch)",
+                                        value=init_s["qwen_mask_prompt"],
+                                        placeholder="z. B. clothing, shirt, dress, bikini",
                                         scale=3,
                                     )
                                     qwen_mask_index_in = gr.Textbox(
-                                        label="Objekt-Index (optional)",
-                                        info="Leer = alle Treffer; z. B. 0 oder 0,1.",
-                                        value="",
+                                        label="Index",
+                                        value=init_s["qwen_mask_index"],
                                         placeholder="leer = alle",
                                         scale=1,
                                     )
-                                    qwen_preview_mask_btn = gr.Button(
-                                        "Nur Maske testen (Vorschau)",
-                                        variant="secondary",
-                                        scale=1,
-                                    )
-                                gr.Markdown(
-                                    "ℹ️ **Nur Maske testen** erzeugt nur die Maske (rechts als Vorschau), ohne ein Bild zu generieren – schnell zum Prüfen des Masken-Prompts."
+                                qwen_preview_mask_btn = gr.Button(
+                                    "Nur Maske testen (Vorschau)",
+                                    variant="secondary",
                                 )
 
-                            with gr.Group(visible=False) as qwen_inpaint_manual_group:
-                                gr.Markdown("### ③ Maske festlegen (Manuell per Pinsel)")
+                            with gr.Group(visible=init_is_manual) as qwen_inpaint_manual_group:
                                 gr.Markdown(
-                                    "ℹ️ Das oben unter ② hochgeladene Bild erscheint automatisch (max. 1024 px) im Masken-Editor. "
-                                    "Mit **🖌 Pinsel** markierst du den zu ändernden Bereich, **⌫ Radierer** / **↶ Rückgängig** / **✕ Maske leeren** korrigieren. "
-                                    "**Zoom** über Mausrad oder **+ / −** (**100%** setzt zurück), **Verschieben** über **✋ Verschieben**, Rechts-/Mittelklick-Ziehen oder `Leertaste`+Ziehen, "
-                                    "**⛶ Vollbildmodus** vergrößert auf den ganzen Bildschirm (Beenden mit `Esc`). Beim Malen wird nichts hochgeladen – "
-                                    "die Maske wird erst beim Generieren einmalig übertragen und auf das Original in voller Auflösung skaliert."
+                                    "### ② Maske (Manuell per Pinsel)",
+                                    elem_classes=["studio-section-title"],
                                 )
                                 qwen_editor_load_btn = gr.Button(
-                                    "Bild in Masken-Editor laden / Maske zurücksetzen",
+                                    "Bild neu laden / Maske zurücksetzen",
                                     variant="secondary",
                                 )
                                 gr.HTML(
                                     value=QWEN_MASK_PAINTER_HTML,
                                     elem_id=QWEN_MASK_PAINTER_HOST_ID,
                                 )
+                                qwen_mask_sync_btn = gr.Button(
+                                    "sync",
+                                    elem_id=QWEN_MASK_SYNC_BTN_ID,
+                                    elem_classes=["qwen-hidden-bridge"],
+                                )
                                 qwen_mask_bg_in = gr.Textbox(
+                                    value="",
+                                    show_label=False,
+                                    container=False,
+                                    interactive=False,
+                                    lines=1,
+                                    max_lines=1,
+                                    elem_classes=["qwen-hidden-bridge"],
+                                )
+                                qwen_mask_restore_in = gr.Textbox(
                                     value="",
                                     show_label=False,
                                     container=False,
@@ -4691,103 +6666,103 @@ def build_ui() -> gr.Blocks:
                                     elem_classes=["qwen-hidden-bridge"],
                                 )
                                 with gr.Accordion(
-                                    "Optional: Fertige binäre Maske hochladen (überschreibt Pinsel)",
+                                    "Fertige binäre Maske hochladen (optional)",
                                     open=False,
                                 ):
                                     qwen_mask_override_in = gr.Image(
-                                        label="Binäre Maske (Weiß = Inpaint, Schwarz = Original behalten)",
+                                        label="Binäre Maske (Weiß = Inpaint, Schwarz = Original)",
                                         type="pil",
                                         image_mode="L",
                                         sources=("upload", "clipboard"),
+                                        height=220,
+                                        elem_classes=["studio-media-in"],
                                     )
 
-                            with gr.Group(visible=False) as qwen_inpaint_controls_group:
+                            with gr.Group(visible=init_is_inpaint) as qwen_inpaint_controls_group:
                                 with gr.Row():
                                     qwen_mask_blur_in = gr.Slider(
                                         label="Mask Blur (px)",
-                                        info="Weicher Übergang (Feathering) zum 100 % unberührten Originalfoto (Standard 16 px).",
                                         minimum=0,
                                         maximum=32,
                                         step=1,
-                                        value=QWEN_DEFAULT_MASK_BLUR,
+                                        value=init_s["qwen_mask_blur"],
                                     )
                                     qwen_mask_grow_in = gr.Slider(
                                         label="Mask Grow (px)",
-                                        info="Erweitert die Maske um N Pixel vor dem Weichzeichnen (Standard 8 px).",
                                         minimum=0,
                                         maximum=24,
                                         step=1,
-                                        value=QWEN_DEFAULT_MASK_GROW,
+                                        value=init_s["qwen_mask_grow"],
                                     )
 
-                            gr.Markdown("### ④ Prompt schreiben")
+                            gr.Markdown(
+                                "### ③ Prompt & Presets",
+                                elem_classes=["studio-section-title"],
+                            )
                             qwen_prompt_in = gr.Textbox(
                                 label="Änderungs-Prompt",
-                                info="Beschreibe gezielt was geändert wird und was gleich bleiben soll (bei 2 Bildern <image1> und <image2> nennen).",
-                                lines=4,
-                                placeholder="z. B. Ändere das Outfit zu ..., behalte Gesicht, Pose, Körperproportionen und Beleuchtung bei (bei 2 Bildern <image1> und <image2> verwenden)",
+                                lines=3,
+                                value=init_s["qwen_prompt"],
+                                placeholder="Beschreibe gezielt was geändert wird (bei 2 Bildern <image1>/<image2>).",
                             )
+                            with gr.Row(elem_classes=["studio-preset-grid"]):
+                                qwen_preset_turbo_btn = gr.Button("Turbo", variant="secondary")
+                                qwen_preset_turbonu_btn = gr.Button("turbonu", variant="secondary")
+                                qwen_preset_quality_btn = gr.Button("Max-Qualität", variant="secondary")
+                                qwen_preset_nacktscanner_btn = gr.Button("nacktscanner", variant="secondary")
+                                qwen_preset_nacktscanner_quality_btn = gr.Button("nacktscanner quality", variant="secondary")
+                                qwen_preset_breast_sag_btn = gr.Button("Quality Breast sag", variant="secondary")
+                                qwen_preset_transbikini_btn = gr.Button("transbikini", variant="secondary")
 
-                            gr.Markdown("### ⑤ Preset & Geschwindigkeit")
+                            with gr.Accordion("Preset-Übersicht (Details)", open=False):
+                                gr.Markdown(
+                                    "| Preset | Steps / CFG | Modell / LoRAs | Sampler | Auflösung / Varianten |\n"
+                                    "| --- | --- | --- | --- | --- |\n"
+                                    "| **Turbo** | 8 / 1.0 | Omni 1.0 + Turbo 1.0 | euler/simple | Original / unverändert |\n"
+                                    "| **turbonu** | 8 / 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | Original / 5 |\n"
+                                    "| **Max-Qualität** | 26 / 3.5 | BF16, Omni 0.80 | res_multistep/simple | 1280 / 2 |\n"
+                                    "| **nacktscanner** | 8 / 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 / 2 |\n"
+                                    "| **nacktscanner quality** | 26 / 5.0 | BF16, Omni 1.0 | res_multistep/simple | 1280 / 2 |\n"
+                                    "| **Quality Breast sag** | 26 / 3.5 | BF16, Omni 1.0 | res_multistep/simple | 1280 / 2 |\n"
+                                    "| **transbikini** | 8 / 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 / 2 |"
+                                )
+
+                            with gr.Row():
+                                qwen_denoise_in = gr.Slider(
+                                    label="Denoising Strength",
+                                    minimum=0.10,
+                                    maximum=1.0,
+                                    step=0.01,
+                                    value=init_s["qwen_denoise"],
+                                )
+                                qwen_num_generations_in = gr.Slider(
+                                    label="Anzahl Generierungen",
+                                    minimum=1,
+                                    maximum=MAX_GENERATIONS,
+                                    step=1,
+                                    value=init_s["qwen_num_generations"],
+                                )
                             with gr.Row():
                                 qwen_unet_in = gr.Dropdown(
                                     label="Qwen Diffusion-Modell",
-                                    info="BF16 = feinste Hautporen & Textur (32-GB-GPU). INT8 = halber VRAM-Bedarf, minimal glatter (24-GB-GPU).",
                                     choices=initial_qwen_unets,
-                                    value=initial_qwen_unets[0],
+                                    value=init_s["qwen_unet"],
                                     scale=3,
                                 )
                                 qwen_realism_in = gr.Checkbox(
                                     label="Fotorealismus-Boost",
-                                    info="Hängt automatisch Hautporen-/Filmgrain-Begriffe an den Prompt und aktiviert den Anti-Plastik-Negativ-Prompt.",
-                                    value=True,
+                                    value=bool(init_s["qwen_realism"]),
                                     scale=2,
                                 )
                                 qwen_turbo_in = gr.Checkbox(
-                                    label="Turbo-Modus (8 Steps)",
-                                    info="Aktiviert 8-Step Turbo-LoRA, 8 Steps, CFG 1.0 & euler/simple, ohne Prompt oder Denoise zu ändern.",
-                                    value=False,
+                                    label="Turbo (8 Steps)",
+                                    value=bool(init_s["qwen_turbo"]),
                                     scale=2,
                                 )
-                            with gr.Row():
-                                qwen_preset_turbo_btn = gr.Button("Turbo", variant="secondary")
-                                qwen_preset_turbonu_btn = gr.Button("turbonu", variant="secondary")
-                                qwen_preset_quality_btn = gr.Button("Max-Qualität", variant="secondary")
-                            with gr.Row():
-                                qwen_preset_nacktscanner_btn = gr.Button("nacktscanner", variant="secondary")
-                                qwen_preset_nacktscanner_quality_btn = gr.Button("nacktscanner quality", variant="secondary")
-                                qwen_preset_breast_sag_btn = gr.Button("Quality Breast more real sag", variant="secondary")
-                            with gr.Row():
-                                qwen_preset_transbikini_btn = gr.Button("transbikini", variant="secondary")
-                            qwen_denoise_in = gr.Slider(
-                                label="Denoising Strength",
-                                info="Gilt für alle Presets & Modi (bleibt beim Preset-Wechsel erhalten). 1.00 = nativer Qwen-Edit (Standard & Pflicht bei T2I). < 1.00 = Img2Img-Latent: 0.35–0.65 erhält Falten & Konturen stark; 0.70–0.90 stärkere Änderung.",
-                                minimum=0.10,
-                                maximum=1.0,
-                                step=0.01,
-                                value=QWEN_DEFAULT_DENOISE,
-                            )
-                            gr.Markdown(
-                                "ℹ️ **Was machen die Presets?** *(lassen Denoising Strength, Modus & Maske unverändert)*\n\n"
-                                "| Preset | Steps / CFG | Modell / LoRAs | Sampler | Auflösung / Varianten | Prompt & Boost |\n"
-                                "| --- | --- | --- | --- | --- | --- |\n"
-                                "| **Turbo** | 8 / CFG 1.0 | Omni 1.0 + Turbo 1.0 | euler/simple | Original / unverändert | Prompt bleibt, Realismus an |\n"
-                                "| **turbonu** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | Original / 5 Varianten | Auto-Prompt, Realismus an |\n"
-                                "| **Max-Qualität** | 26 / CFG 3.5 | BF16, Omni 0.80 | res_multistep/simple | 1280 px / 2 Varianten | Auto-Prompt, Realismus aus |\n"
-                                "| **nacktscanner** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus an |\n"
-                                "| **nacktscanner quality** | 26 / CFG 5.0 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Semi-Sheer-Prompt, Realismus aus |\n"
-                                "| **Quality Breast more real sag** | 26 / CFG 3.5 | BF16, Omni 1.0 | res_multistep/simple | 1280 px / 2 Varianten | Breast-Sag-Prompt, Realismus aus |\n"
-                                "| **transbikini** | 8 / CFG 1.0 | BF16, Omni 1.0 + Turbo 1.0 | euler/simple | 1280 px / 2 Varianten | Translucent-Bikini-Prompt, Realismus an |"
-                            )
 
-                            gr.Markdown("### ⑥ Generieren")
-                            qwen_num_generations_in = gr.Slider(
-                                label="Anzahl Generierungen",
-                                info="Erzeugt N Varianten pro Eingabebild nacheinander (im Bulk-Modus: Bilder × Varianten, VRAM-sicher).",
-                                minimum=1,
-                                maximum=MAX_GENERATIONS,
-                                step=1,
-                                value=1,
+                            gr.Markdown(
+                                "### ④ Generieren",
+                                elem_classes=["studio-section-title"],
                             )
                             with gr.Row():
                                 qwen_run_btn = gr.Button(
@@ -4796,147 +6771,123 @@ def build_ui() -> gr.Blocks:
                                     scale=3,
                                 )
                                 qwen_cancel_btn = gr.Button(
-                                    "■ Sofort abbrechen",
+                                    "■ Abbrechen",
                                     variant="stop",
                                     scale=1,
                                 )
-                            gr.Markdown(
-                                "ℹ️ **▶ Generieren** startet die Bildbearbeitung mit den aktuellen Einstellungen. "
-                                "**■ Sofort abbrechen** stoppt den laufenden ComfyUI-Job sofort und leert die Warteschlange."
-                            )
-                            qwen_bulk_zip_out = gr.File(
-                                label="Bulk-Download (alle generierten Bilder als ZIP)",
-                                interactive=False,
-                                visible=False,
-                            )
 
                             with gr.Accordion(
-                                "Feineinstellungen für Fortgeschrittene (optional)",
+                                "Feineinstellungen (LoRAs, Steps, CFG, Sampler, Auflösung)",
                                 open=False,
                             ):
-                                with gr.Row():
-                                    gr.Markdown("#### Qwen-Image-2.1 LoRAs (`/workspace/ComfyUI/models/loras`)")
-                                    qwen_refresh_btn = gr.Button("LoRAs aktualisieren", scale=1)
-                                gr.Markdown(
-                                    "ℹ️ **LoRAs aktualisieren** liest den LoRA-Ordner neu ein, z. B. nach dem Hochladen neuer LoRAs – kein Neustart nötig."
-                                )
+                                qwen_refresh_btn = gr.Button("LoRAs aktualisieren", variant="secondary")
                                 with gr.Row():
                                     qwen_lora_1_in = gr.Dropdown(
-                                        label="LoRA 1 (Standard: Uncensored-Omni-LoRA)",
-                                        info="Haupt-Adapter für unzensiertes Editing & T2I.",
+                                        label="LoRA 1 (Standard: Omni)",
                                         choices=initial_loras,
-                                        value=default_qwen_lora,
+                                        value=init_s["qwen_lora_1"],
                                         scale=3,
                                     )
                                     qwen_strength_1_in = gr.Slider(
                                         label="Stärke 1",
-                                        info="Niedriger (0.7–0.85) = natürlicherer Basis-Fotolook. Höher (1.0+) = stärkere LoRA-Prompttreue, teils glatter.",
                                         minimum=0.0,
                                         maximum=2.0,
                                         step=0.05,
-                                        value=0.80,
+                                        value=init_s["qwen_strength_1"],
                                         scale=2,
                                     )
                                 with gr.Row():
                                     qwen_lora_2_in = gr.Dropdown(
-                                        label="LoRA 2 (optional, z. B. 8-Step Turbo)",
-                                        info="Zusatz-LoRA (z. B. chatrlabs-omni-turbo-8step-fp32 für 8 Steps bei CFG 1.0).",
+                                        label="LoRA 2 (optional, z. B. Turbo)",
                                         choices=initial_loras,
-                                        value="None",
+                                        value=init_s["qwen_lora_2"],
                                         scale=3,
                                     )
                                     qwen_strength_2_in = gr.Slider(
                                         label="Stärke 2",
-                                        info="Einfluss von LoRA 2 (für 8-Step Turbo exakt 1.0 verwenden).",
                                         minimum=0.0,
                                         maximum=2.0,
                                         step=0.05,
-                                        value=1.0,
+                                        value=init_s["qwen_strength_2"],
                                         scale=2,
                                     )
                                 with gr.Row():
                                     qwen_steps_in = gr.Slider(
                                         label="Steps",
-                                        info="Mehr Steps (30–40) = feinere Haut-/Stoffdetails, längere Laufzeit. Mit Turbo-LoRA genau 8 Steps.",
                                         minimum=4,
                                         maximum=50,
                                         step=1,
-                                        value=QWEN_DEFAULT_STEPS,
+                                        value=init_s["qwen_steps"],
                                     )
                                     qwen_cfg_in = gr.Slider(
                                         label="CFG",
-                                        info="Prompt-Strenge. 1.0 = schnell/Turbo (Negativ-Prompt aus). 3.0–4.0 = mehr Detail & Negativ-Prompt aktiv. Zu hoch (>5) = künstlich/hart.",
                                         minimum=1.0,
                                         maximum=10.0,
                                         step=0.5,
-                                        value=QWEN_DEFAULT_CFG,
+                                        value=init_s["qwen_cfg"],
                                     )
                                     qwen_seed_in = gr.Number(
                                         label="Seed (-1 = Zufall)",
-                                        info="Gleicher Seed + gleiche Regler = identisches Bild zum gezielten Feinjustieren.",
-                                        value=-1,
+                                        value=init_s["qwen_seed"],
                                         precision=0,
                                     )
                                 with gr.Row():
                                     qwen_sampler_in = gr.Dropdown(
                                         label="Sampler",
-                                        info="res_multistep = feinste Hauttextur; euler = schneller & stabiler Standard (auch für Turbo).",
                                         choices=QWEN_SAMPLER_CHOICES,
-                                        value=QWEN_DEFAULT_SAMPLER,
+                                        value=init_s["qwen_sampler"],
                                     )
                                     qwen_scheduler_in = gr.Dropdown(
                                         label="Scheduler",
-                                        info="beta = mehr Feindetails am Ende (realistischere Haut); simple = Standard für Turbo.",
                                         choices=QWEN_SCHEDULER_CHOICES,
-                                        value=QWEN_DEFAULT_SCHEDULER,
+                                        value=init_s["qwen_scheduler"],
                                     )
                                     qwen_cfg_norm_in = gr.Slider(
                                         label="CFGNorm Stärke",
-                                        info="Aktiv ab CFG > 1.0. Verhindert übersättigte/wachsartige Haut bei höherem CFG (1.0 = empfohlen, 0 = aus).",
                                         minimum=0.0,
                                         maximum=2.0,
                                         step=0.05,
-                                        value=QWEN_DEFAULT_CFG_NORM,
+                                        value=init_s["qwen_cfg_norm"],
                                     )
                                 qwen_neg_prompt_in = gr.Textbox(
                                     label="Negativ-Prompt (aktiv ab CFG > 1.0)",
-                                    info="Unterdrückt unerwünschte Artefakte wie Plastik-Haut oder Glanz. Wird bei CFG 1.0 ignoriert.",
                                     lines=2,
-                                    value=QWEN_REALISM_NEG_DEFAULT,
+                                    value=init_s["qwen_neg_prompt"],
                                     placeholder=QWEN_REALISM_NEG_DEFAULT,
                                 )
                                 with gr.Row():
                                     qwen_resolution_in = gr.Dropdown(
                                         label="Ziel-Auflösung (Pixelbudget)",
-                                        info="0 = Originalgröße erhalten (schärfste Textur). Höhere Werte = mehr Detail, aber länger & mehr VRAM.",
                                         choices=[0, 1024, 1280, 1536, 2048],
-                                        value=QWEN_DEFAULT_RESOLUTION,
+                                        value=init_s["qwen_resolution"],
                                     )
                                     qwen_cache_dtype_in = gr.Dropdown(
                                         label="KV-Cache Präzision",
-                                        info="default = verlustfrei. int8/int4 halbiert/viertelt Cache-VRAM (nur bei knappen 24 GB nötig).",
                                         choices=["default", "int8", "int4"],
-                                        value="default",
+                                        value=init_s["qwen_cache_dtype"],
                                     )
 
-                        with gr.Column(visible=False) as h3_panel:
+                        with gr.Column(visible=init_is_h3) as h3_panel:
                             h3_variant_in = gr.Radio(
                                 choices=[H3_VARIANT_TURBO, H3_VARIANT_QUALITY],
-                                value=H3_VARIANT_TURBO,
+                                value=init_s["h3_variant"],
                                 label="MiniMax H3 / 10Eros-Max Modus",
-                                info="Turbo: 8 Steps, ca. 1–3 Min. Qualität: 20 Steps ohne Turbo, deutlich langsamer, besserer Ton.",
                             )
                             h3_audio_enabled_in = gr.Checkbox(
                                 label="🔊 Nativen H3-Ton (Audio) generieren",
-                                value=True,
-                                info="Deaktivieren erzeugt ein stummes MP4 ohne Tonspur und überspringt das Audio-VAE-Decoding.",
+                                value=init_audio_on,
                             )
-                            gr.Markdown("### ① Startbild & optional Endbild")
+                            gr.Markdown(
+                                "### ① Start- & Endbild",
+                                elem_classes=["studio-section-title"],
+                            )
                             h3_image_in = gr.Image(
                                 label="Startbild (First Frame)",
                                 type="pil",
                                 image_mode="RGB",
                                 sources=("upload", "clipboard"),
+                                height=280,
+                                elem_classes=["studio-media-in"],
                             )
                             with gr.Accordion("Endbild (optional, First-Last-Frame)", open=False):
                                 h3_last_image_in = gr.Image(
@@ -4944,59 +6895,60 @@ def build_ui() -> gr.Blocks:
                                     type="pil",
                                     image_mode="RGB",
                                     sources=("upload", "clipboard"),
+                                    height=240,
+                                    elem_classes=["studio-media-in"],
                                 )
-                            gr.Markdown("### ② Szene-, Bewegungs- & Audio-Prompt")
+                            gr.Markdown(
+                                "### ② Video- & Audio-Prompt",
+                                elem_classes=["studio-section-title"],
+                            )
                             h3_prompt_in = gr.Textbox(
                                 label="Video- & Kamera-Prompt",
-                                info="Beschreibe Szene, Kamerabewegung und Aktion präzise auf Englisch (oder Stichworte eingeben und mit ✨ Prompt verbessern ausbauen).",
-                                lines=4,
-                                placeholder="z. B. Subtle natural breathing, gentle head turn toward the camera, soft hair movement in a light breeze, slow cinematic dolly-in, natural realistic body proportions",
+                                lines=3,
+                                value=init_s["h3_prompt"],
+                                placeholder="Szene, Kamerabewegung und Aktion auf Englisch (oder Stichworte + KI-Button).",
                             )
                             h3_audio_prompt_in = gr.Textbox(
-                                label="Audio-Prompt (optional, nativer H3-Stereo-Ton)",
-                                info="Beschreibe Sprache, Atem, Raumklang, Geräusche oder Musik auf Englisch.",
+                                label="Audio-Prompt (optional, Stereo-Ton)",
                                 lines=2,
-                                placeholder="z. B. Soft ambient room tone, quiet gentle breathing, subtle fabric rustle",
-                                visible=True,
+                                value=init_s["h3_audio_prompt"],
+                                placeholder="Sprache, Atem, Raumklang, Geräusche...",
+                                visible=init_audio_on,
                             )
                             h3_enhance_btn = gr.Button(
-                                "✨ Prompt verbessern (KI – erkennt Startbild)",
+                                "✨ Prompt verbessern (KI)",
                                 variant="secondary",
                             )
                             gr.Markdown(
-                                "ℹ️ **Prompt-KI:** Nutzt lokal `Huihui-Qwen3-VL-4B-abliterated` on-demand "
-                                "(beim ersten Klick ~8.9 GB Download); übersetzt/erweitert Stichworte passend zum Startbild für MiniMax H3."
+                                "### ③ Format & Dauer",
+                                elem_classes=["studio-section-title"],
                             )
-                            gr.Markdown("### ③ Dauer, Auflösung, Seitenverhältnis & Seed")
                             with gr.Row():
                                 h3_duration_in = gr.Slider(
-                                    label="Videodauer (Sekunden @ 24 FPS, 17k+5 Raster)",
-                                    info="Wird automatisch auf das H3-Raster (17k + 5 Frames @ 24 FPS, z. B. 5 s = 124 Frames) gerundet.",
+                                    label="Videodauer (s @ 24 FPS)",
                                     minimum=2.0,
                                     maximum=15.0,
                                     step=0.5,
-                                    value=5.0,
+                                    value=init_s["h3_duration"],
                                 )
                                 h3_resolution_in = gr.Dropdown(
                                     label="Auflösung",
-                                    info="480p = schnell & stabil. 720p = schärfer, aber deutlich längere Laufzeit.",
                                     choices=H3_RES_CHOICES,
-                                    value=H3_RES_480P,
+                                    value=init_s["h3_resolution"],
                                 )
+                            with gr.Row():
                                 h3_aspect_in = gr.Dropdown(
                                     label="Seitenverhältnis",
                                     choices=H3_ASPECT_CHOICES,
-                                    value=H3_ASPECT_AUTO,
+                                    value=init_s["h3_aspect"],
                                 )
                                 h3_seed_in = gr.Number(
                                     label="Seed (-1 = Zufall)",
-                                    info="Fester Seed wiederholt dieselbe Bewegung/Kamera für gezielte Tests.",
-                                    value=-1,
+                                    value=init_s["h3_seed"],
                                     precision=0,
                                 )
-                            gr.Markdown("### ④ Erweitert (Sampler, Steps & CFG)")
                             with gr.Accordion(
-                                "Erweitert (Steps, Sampler, Scheduler, CFG & Negativ-Prompt)",
+                                "Erweitert (Steps, Sampler, CFG, Negativ-Prompt)",
                                 open=False,
                             ):
                                 with gr.Row():
@@ -5005,131 +6957,134 @@ def build_ui() -> gr.Blocks:
                                         minimum=4,
                                         maximum=40,
                                         step=1,
-                                        value=H3_TURBO_STEPS,
+                                        value=init_s["h3_steps"],
                                     )
                                     h3_sampler_in = gr.Dropdown(
                                         label="Sampler",
                                         choices=H3_SAMPLER_CHOICES,
-                                        value=H3_TURBO_SAMPLER,
+                                        value=init_s["h3_sampler"],
                                         allow_custom_value=True,
                                     )
                                     h3_scheduler_in = gr.Dropdown(
                                         label="Scheduler",
                                         choices=H3_SCHEDULER_CHOICES,
-                                        value=H3_TURBO_SCHEDULER,
+                                        value=init_s["h3_scheduler"],
                                         allow_custom_value=True,
                                     )
                                 h3_cfg_in = gr.Slider(
                                     label="CFG Scale",
-                                    info="1.0 = BasicGuider / Standard. > 1.0 aktiviert den Negativ-Prompt und verdoppelt die Rechenzeit.",
                                     minimum=1.0,
                                     maximum=6.0,
                                     step=0.5,
-                                    value=H3_DEFAULT_CFG,
+                                    value=init_s["h3_cfg"],
                                 )
                                 h3_neg_prompt_in = gr.Textbox(
-                                    label="Negativ-Prompt (nur aktiv bei CFG > 1.0)",
+                                    label="Negativ-Prompt (aktiv bei CFG > 1.0)",
                                     lines=2,
-                                    value="",
+                                    value=init_s["h3_neg_prompt"],
                                 )
-                            gr.Markdown("### ⑤ Video + Ton generieren")
+                            gr.Markdown(
+                                "### ④ Generieren",
+                                elem_classes=["studio-section-title"],
+                            )
                             with gr.Row():
                                 h3_run_btn = gr.Button(
-                                    H3_RUN_LABEL_WITH_AUDIO,
+                                    H3_RUN_LABEL_WITH_AUDIO if init_audio_on else H3_RUN_LABEL_NO_AUDIO,
                                     variant="primary",
                                     scale=3,
                                 )
                                 h3_cancel_btn = gr.Button(
-                                    "■ Sofort abbrechen",
+                                    "■ Abbrechen",
                                     variant="stop",
                                     scale=1,
                                 )
+
+                        with gr.Accordion("Session-Verwaltung", open=False):
                             gr.Markdown(
-                                "ℹ️ **GPU-Hinweis:** Empfohlen ist **RTX 5090 / RTX PRO 6000 (Blackwell, ≥ 32 GB VRAM)**; "
-                                "der `nvfp4`-Text-Encoder ist für Blackwell optimiert."
+                                "Setzt alle Eingaben, Bilder, Masken und Einstellungen auf Standard zurück. "
+                                "Bereits gespeicherte Dateien unter `/workspace/output` bleiben unberührt."
+                            )
+                            reset_session_btn = gr.Button(
+                                "Eingaben & Einstellungen zurücksetzen",
+                                variant="secondary",
                             )
 
-                    with gr.Column(scale=1):
+                    with gr.Column(
+                        scale=5,
+                        elem_id="studio-results-col",
+                        elem_classes=["studio-media-out"],
+                    ):
+                        progress_html_out = gr.HTML(value=init_out["progress_html"])
                         latest_result_out = gr.Image(
-                            label="Aktuelles Ergebnis (Direktansicht / Download)",
+                            label="Aktuelles Ergebnis",
                             type="pil",
                             format="png",
                             interactive=False,
-                            height=520,
-                            visible=True,
+                            height=460,
+                            visible=not init_is_h3,
+                        )
+                        video_out = gr.Video(
+                            label="Generiertes Video (H.264 MP4)",
+                            height=480,
+                            visible=init_is_h3,
+                        )
+                        send_to_video_btn = gr.Button(
+                            "→ Letztes Qwen-Bild in MiniMax H3 übernehmen",
+                            variant="secondary",
+                            visible=not init_is_h3,
                         )
                         result_out = gr.Gallery(
-                            label="Ergebnis-Galerie (alle Varianten)",
+                            label="Ergebnis-Galerie",
                             columns=2,
                             object_fit="contain",
                             allow_preview=True,
-                            height=300,
-                            visible=True,
+                            height=280,
+                            visible=not init_is_h3,
                         )
                         qwen_mask_preview_out = gr.Image(
                             label="Masken-Vorschau (Inpainting)",
                             type="pil",
                             format="png",
                             interactive=False,
-                            height=240,
-                            visible=False,
+                            height=220,
+                            visible=(not init_is_h3) and init_is_inpaint,
                         )
-                        send_to_video_btn = gr.Button(
-                            "Letztes Qwen-Bild → MiniMax H3 übernehmen",
-                            variant="secondary",
-                            visible=True,
+                        qwen_bulk_zip_out = gr.File(
+                            label="Bulk-Download (ZIP)",
+                            interactive=False,
+                            visible=bool(init_out.get("qwen_bulk_zip_path")),
                         )
-                        gr.Markdown(
-                            "ℹ️ Übernimmt das zuletzt erzeugte Qwen-Bild direkt als Startbild für MiniMax H3, leert den VRAM und wechselt in den Video-Modus."
-                        )
-                        video_out = gr.Video(
-                            label="Generiertes Video (MiniMax H3 · 10Eros-Max – H.264 MP4 + Ton)",
-                            height=560,
-                            visible=False,
-                        )
-                        progress_html_out = gr.HTML(
-                            value=render_progress_html(
-                                "Bereit",
-                                "Wähle ein Modell und starte eine Generierung.",
-                                percent=0.0,
-                                state="idle",
-                            )
-                        )
-                        gr.Markdown("ℹ️ Zeigt Fortschritt, verwendete Einstellungen und Fehlermeldungen:")
                         status_out = gr.Textbox(
                             label="Status / Fehler",
-                            lines=6,
+                            value=init_out["status_text"],
+                            lines=4,
                             interactive=False,
                         )
 
             with gr.Tab("Output-Viewer (Live)"):
                 viewer_paths_state = gr.State(value=[])
                 viewer_sig_state = gr.State(value="")
-                viewer_timer = gr.Timer(value=5.0, active=True)
-
-                gr.Markdown(
-                    "ℹ️ **So nutzt du den Output-Viewer:** Mit **Filter** grenzt du Dateinamen ein (z. B. `qwen21_inpaint`), "
-                    "**Anzeige-Limit** steuert die Galerie-Anzahl, **Live Auto-Refresh** aktualisiert alle 5 Sekunden automatisch (auch während laufender Jobs) "
-                    "und **Jetzt aktualisieren** liest `/workspace/output` sofort neu ein. Klicke links auf ein Bild für Großansicht & Metadaten; "
-                    "**Angezeigte Bilder als ZIP packen** schnürt ein ZIP-Archiv. Videos lassen sich unten per Dropdown abspielen."
+                viewer_timer = gr.Timer(
+                    value=5.0, active=bool(init_s["viewer_autorefresh"])
                 )
 
                 with gr.Row():
                     viewer_filter_in = gr.Textbox(
                         label="Filter (Dateiname / Unterordner)",
-                        placeholder="z. B. qwen21_edit, qwen21_inpaint, 00012 (leer = alle)",
-                        value="",
+                        placeholder="z. B. qwen21_edit, 00012 (leer = alle)",
+                        value=init_s["viewer_filter"],
                         scale=3,
                     )
                     viewer_limit_in = gr.Dropdown(
                         label="Anzeige-Limit",
                         choices=VIEWER_LIMIT_CHOICES,
-                        value=50,
+                        value=init_s["viewer_limit"],
                         scale=1,
                     )
+                with gr.Row():
                     viewer_autorefresh_in = gr.Checkbox(
                         label="Live Auto-Refresh (alle 5 s)",
-                        value=True,
+                        value=bool(init_s["viewer_autorefresh"]),
                         scale=2,
                     )
                     viewer_refresh_btn = gr.Button(
@@ -5145,22 +7100,23 @@ def build_ui() -> gr.Blocks:
                 with gr.Row():
                     with gr.Column(scale=3):
                         viewer_gallery_out = gr.Gallery(
-                            label="Live-Ordner /workspace/output (neueste zuerst – Klick für Großansicht)",
-                            columns=4,
-                            rows=3,
+                            label="Live-Ordner /workspace/output (neueste zuerst)",
+                            columns=3,
                             object_fit="contain",
                             allow_preview=True,
-                            height=620,
+                            height=560,
+                            elem_id="viewer-gallery",
                         )
                     with gr.Column(scale=2):
                         viewer_selected_img_out = gr.Image(
-                            label="Großansicht / Direkt-Download (ausgewähltes Bild)",
+                            label="Großansicht / Download",
                             type="filepath",
                             interactive=False,
-                            height=520,
+                            height=440,
+                            elem_classes=["studio-media-out"],
                         )
                         viewer_selected_meta_md = gr.Markdown(
-                            value="*Klicke links ein Bild an, um Großansicht, Auflösung & Dateigröße anzuzeigen.*"
+                            value="*Klicke links ein Bild an, um Großansicht & Metadaten anzuzeigen.*"
                         )
                         viewer_zip_btn = gr.Button(
                             "Angezeigte Bilder als ZIP packen",
@@ -5181,13 +7137,158 @@ def build_ui() -> gr.Blocks:
                     )
                     viewer_video_out = gr.Video(
                         label="Video-Vorschau",
-                        height=420,
+                        height=400,
+                        elem_classes=["studio-media-out"],
                     )
 
             with gr.Tab("Hilfe & Anleitung"):
                 gr.Markdown(value=HELP_GUIDE_MD)
 
-        model_select.change(
+        # --- Scalar setting persistence (via .input / .blur to avoid demo.load feedback loops) ---
+        _bind_scalar_setting(qwen_mask_prompt_in, "qwen_mask_prompt", use_blur=True)
+        _bind_scalar_setting(qwen_mask_index_in, "qwen_mask_index", use_blur=True)
+        _bind_scalar_setting(qwen_mask_blur_in, "qwen_mask_blur")
+        _bind_scalar_setting(qwen_mask_grow_in, "qwen_mask_grow")
+        _bind_scalar_setting(qwen_prompt_in, "qwen_prompt", use_blur=True)
+        _bind_scalar_setting(qwen_realism_in, "qwen_realism")
+        _bind_scalar_setting(qwen_denoise_in, "qwen_denoise")
+        _bind_scalar_setting(qwen_num_generations_in, "qwen_num_generations")
+        _bind_scalar_setting(qwen_lora_1_in, "qwen_lora_1")
+        _bind_scalar_setting(qwen_strength_1_in, "qwen_strength_1")
+        _bind_scalar_setting(qwen_lora_2_in, "qwen_lora_2")
+        _bind_scalar_setting(qwen_strength_2_in, "qwen_strength_2")
+        _bind_scalar_setting(qwen_steps_in, "qwen_steps")
+        _bind_scalar_setting(qwen_cfg_in, "qwen_cfg")
+        _bind_scalar_setting(qwen_seed_in, "qwen_seed", use_blur=True)
+        _bind_scalar_setting(qwen_sampler_in, "qwen_sampler")
+        _bind_scalar_setting(qwen_scheduler_in, "qwen_scheduler")
+        _bind_scalar_setting(qwen_cfg_norm_in, "qwen_cfg_norm")
+        _bind_scalar_setting(qwen_neg_prompt_in, "qwen_neg_prompt", use_blur=True)
+        _bind_scalar_setting(qwen_resolution_in, "qwen_resolution")
+        _bind_scalar_setting(qwen_cache_dtype_in, "qwen_cache_dtype")
+        _bind_scalar_setting(h3_prompt_in, "h3_prompt", use_blur=True)
+        _bind_scalar_setting(h3_audio_prompt_in, "h3_audio_prompt", use_blur=True)
+        _bind_scalar_setting(h3_duration_in, "h3_duration")
+        _bind_scalar_setting(h3_resolution_in, "h3_resolution")
+        _bind_scalar_setting(h3_aspect_in, "h3_aspect")
+        _bind_scalar_setting(h3_seed_in, "h3_seed", use_blur=True)
+        _bind_scalar_setting(h3_steps_in, "h3_steps")
+        _bind_scalar_setting(h3_sampler_in, "h3_sampler")
+        _bind_scalar_setting(h3_scheduler_in, "h3_scheduler")
+        _bind_scalar_setting(h3_cfg_in, "h3_cfg")
+        _bind_scalar_setting(h3_neg_prompt_in, "h3_neg_prompt", use_blur=True)
+        _bind_scalar_setting(viewer_filter_in, "viewer_filter", use_blur=True)
+
+        # --- Image & Bulk input persistence (never .change!) ---
+        qwen_image_in.input(
+            fn=_on_qwen_image_input,
+            inputs=[qwen_image_in, qwen_mode_in],
+            outputs=[qwen_mask_bg_in],
+            queue=False,
+            show_progress="hidden",
+        ).then(
+            fn=None,
+            inputs=[qwen_mask_bg_in, qwen_mode_in],
+            outputs=[],
+            js=QWEN_MASK_SET_BG_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        qwen_image_in.clear(
+            fn=_on_qwen_image_clear,
+            inputs=[],
+            outputs=[qwen_mask_bg_in],
+            queue=False,
+            show_progress="hidden",
+        ).then(
+            fn=None,
+            inputs=[qwen_mask_bg_in, qwen_mode_in],
+            outputs=[],
+            js=QWEN_MASK_SET_BG_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        qwen_ref_image_in.input(
+            fn=lambda img: _SESSION_STORE.save_input_image("qwen_ref_image", img),
+            inputs=[qwen_ref_image_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        qwen_ref_image_in.clear(
+            fn=lambda: _SESSION_STORE.save_input_image("qwen_ref_image", None),
+            inputs=[],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        qwen_mask_override_in.input(
+            fn=lambda img: _SESSION_STORE.save_input_image("qwen_mask_override", img),
+            inputs=[qwen_mask_override_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        qwen_mask_override_in.clear(
+            fn=lambda: _SESSION_STORE.save_input_image("qwen_mask_override", None),
+            inputs=[],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        h3_image_in.input(
+            fn=lambda img: _SESSION_STORE.save_input_image("h3_image", img),
+            inputs=[h3_image_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        h3_image_in.clear(
+            fn=lambda: _SESSION_STORE.save_input_image("h3_image", None),
+            inputs=[],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        h3_last_image_in.input(
+            fn=lambda img: _SESSION_STORE.save_input_image("h3_last_image", img),
+            inputs=[h3_last_image_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        h3_last_image_in.clear(
+            fn=lambda: _SESSION_STORE.save_input_image("h3_last_image", None),
+            inputs=[],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        qwen_bulk_images_in.upload(
+            fn=_on_bulk_upload,
+            inputs=[qwen_bulk_images_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        qwen_bulk_images_in.clear(
+            fn=_on_bulk_clear,
+            inputs=[],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        if hasattr(qwen_bulk_images_in, "delete"):
+            qwen_bulk_images_in.delete(
+                fn=_on_bulk_upload,
+                inputs=[qwen_bulk_images_in],
+                outputs=[],
+                queue=False,
+                show_progress="hidden",
+            )
+
+        # --- Model / Mode / UNET / Audio controls (strictly .input, never .change!) ---
+        model_select.input(
             fn=on_model_change,
             inputs=[model_select, active_model_state, qwen_mode_in],
             outputs=[
@@ -5201,10 +7302,11 @@ def build_ui() -> gr.Blocks:
                 active_model_state,
                 status_out,
             ],
+            queue=False,
         )
         interrupt_all_btn.click(
             fn=request_cancel,
-            inputs=[session_id_state],
+            inputs=[],
             outputs=[status_out],
             queue=False,
         )
@@ -5214,63 +7316,32 @@ def build_ui() -> gr.Blocks:
             outputs=[status_out],
             queue=False,
         )
-        qwen_unet_in.change(
+        qwen_unet_in.input(
             fn=on_qwen_unet_change,
             inputs=[qwen_unet_in],
             outputs=[status_out],
+            queue=False,
         )
         qwen_refresh_btn.click(
             fn=refresh_qwen_loras,
             inputs=[qwen_lora_1_in, qwen_lora_2_in],
             outputs=[qwen_lora_1_in, qwen_lora_2_in],
+            queue=False,
         )
-        def on_h3_variant_change(variant: str) -> tuple[Any, Any, Any, str]:
-            if variant == H3_VARIANT_QUALITY:
-                return (
-                    gr.update(value=H3_QUALITY_STEPS),
-                    gr.update(value=H3_QUALITY_SAMPLER),
-                    gr.update(value=H3_QUALITY_SCHEDULER),
-                    "MiniMax H3 Modus: Qualität (ohne Turbo, 20 Steps, res_multistep/simple)",
-                )
-            return (
-                gr.update(value=H3_TURBO_STEPS),
-                gr.update(value=H3_TURBO_SAMPLER),
-                gr.update(value=H3_TURBO_SCHEDULER),
-                "MiniMax H3 Modus: Turbo (8 Steps, euler/simple)",
-            )
-
         h3_variant_in.input(
-            fn=on_h3_variant_change,
+            fn=_on_h3_variant_input_and_persist,
             inputs=[h3_variant_in],
             outputs=[h3_steps_in, h3_sampler_in, h3_scheduler_in, status_out],
             queue=False,
         )
-
-        def on_h3_audio_toggle(enabled: bool) -> tuple[Any, Any]:
-            on = bool(enabled)
-            return (
-                gr.update(visible=on),
-                gr.update(value=H3_RUN_LABEL_WITH_AUDIO if on else H3_RUN_LABEL_NO_AUDIO),
-            )
-
-        h3_audio_enabled_in.change(
-            fn=on_h3_audio_toggle,
+        h3_audio_enabled_in.input(
+            fn=_on_h3_audio_input_and_persist,
             inputs=[h3_audio_enabled_in],
             outputs=[h3_audio_prompt_in, h3_run_btn],
             queue=False,
         )
-        h3_enhance_btn.click(
-            fn=enhance_h3_prompt,
-            inputs=[
-                h3_image_in,
-                h3_last_image_in,
-                h3_prompt_in,
-                h3_audio_prompt_in,
-                h3_duration_in,
-                h3_audio_enabled_in,
-            ],
-            outputs=[h3_prompt_in, h3_audio_prompt_in, status_out],
-        )
+
+        # --- Qwen presets & turbo ---
         qwen_preset_outputs = [
             qwen_lora_1_in,
             qwen_strength_1_in,
@@ -5293,7 +7364,7 @@ def build_ui() -> gr.Blocks:
             status_out,
         ]
         qwen_turbo_in.input(
-            fn=toggle_qwen_turbo,
+            fn=_toggle_qwen_turbo_and_persist,
             inputs=[qwen_turbo_in],
             outputs=[
                 qwen_lora_2_in,
@@ -5307,41 +7378,50 @@ def build_ui() -> gr.Blocks:
             queue=False,
         )
         qwen_preset_turbo_btn.click(
-            fn=lambda d: apply_qwen_preset("turbo", d),
+            fn=lambda d: _apply_qwen_preset_and_persist("turbo", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
+            queue=False,
         )
         qwen_preset_turbonu_btn.click(
-            fn=lambda d: apply_qwen_preset("turbonu", d),
+            fn=lambda d: _apply_qwen_preset_and_persist("turbonu", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
+            queue=False,
         )
         qwen_preset_nacktscanner_btn.click(
-            fn=lambda d: apply_qwen_preset("nacktscanner", d),
+            fn=lambda d: _apply_qwen_preset_and_persist("nacktscanner", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
+            queue=False,
         )
         qwen_preset_nacktscanner_quality_btn.click(
-            fn=lambda d: apply_qwen_preset("nacktscanner_quality", d),
+            fn=lambda d: _apply_qwen_preset_and_persist("nacktscanner_quality", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
+            queue=False,
         )
         qwen_preset_breast_sag_btn.click(
-            fn=lambda d: apply_qwen_preset("quality_breast_more_real_sag", d),
+            fn=lambda d: _apply_qwen_preset_and_persist("quality_breast_more_real_sag", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
+            queue=False,
         )
         qwen_preset_transbikini_btn.click(
-            fn=lambda d: apply_qwen_preset("transbikini", d),
+            fn=lambda d: _apply_qwen_preset_and_persist("transbikini", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
+            queue=False,
         )
         qwen_preset_quality_btn.click(
-            fn=lambda d: apply_qwen_preset("quality", d),
+            fn=lambda d: _apply_qwen_preset_and_persist("quality", d),
             inputs=[qwen_denoise_in],
             outputs=qwen_preset_outputs,
+            queue=False,
         )
-        qwen_mode_in.change(
+
+        # --- Qwen mode switch & mask editor sync/restore ---
+        qwen_mode_in.input(
             fn=on_qwen_mode_change,
             inputs=[qwen_mode_in],
             outputs=[
@@ -5353,33 +7433,22 @@ def build_ui() -> gr.Blocks:
                 qwen_mask_preview_out,
             ],
             queue=False,
-        )
-        qwen_image_in.upload(
-            fn=load_image_into_mask_editor,
-            inputs=[qwen_image_in, qwen_mode_in],
-            outputs=[qwen_mask_bg_in],
+        ).then(
+            fn=_on_qwen_mode_editor_restore,
+            inputs=[qwen_mode_in],
+            outputs=[qwen_mask_bg_in, qwen_mask_restore_in],
             queue=False,
+            show_progress="hidden",
         ).then(
             fn=None,
-            inputs=[qwen_mask_bg_in, qwen_mode_in],
+            inputs=[qwen_mask_bg_in, qwen_mask_restore_in, qwen_mode_in],
             outputs=[],
-            js=QWEN_MASK_SET_BG_JS,
+            js=QWEN_MASK_RESTORE_JS,
             queue=False,
-        )
-        qwen_mode_in.change(
-            fn=load_image_into_mask_editor,
-            inputs=[qwen_image_in, qwen_mode_in],
-            outputs=[qwen_mask_bg_in],
-            queue=False,
-        ).then(
-            fn=None,
-            inputs=[qwen_mask_bg_in, qwen_mode_in],
-            outputs=[],
-            js=QWEN_MASK_SET_BG_JS,
-            queue=False,
+            show_progress="hidden",
         )
         qwen_editor_load_btn.click(
-            fn=load_image_into_mask_editor,
+            fn=_on_qwen_editor_reload,
             inputs=[qwen_image_in, qwen_mode_in],
             outputs=[qwen_mask_bg_in],
             queue=False,
@@ -5390,8 +7459,24 @@ def build_ui() -> gr.Blocks:
             js=QWEN_MASK_SET_BG_JS,
             queue=False,
         )
+        qwen_mask_sync_btn.click(
+            fn=None,
+            inputs=[],
+            outputs=[qwen_mask_data_in],
+            js=QWEN_MASK_EXPORT_JS,
+            queue=False,
+            show_progress="hidden",
+        ).then(
+            fn=_on_sync_painted_mask,
+            inputs=[qwen_mask_data_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+
+        # --- Decoupled background jobs ---
         qwen_preview_mask_btn.click(
-            fn=run_qwen_auto_mask_preview,
+            fn=_on_start_qwen_mask_preview,
             inputs=[
                 qwen_image_in,
                 qwen_bulk_images_in,
@@ -5399,9 +7484,9 @@ def build_ui() -> gr.Blocks:
                 qwen_mask_index_in,
                 qwen_mask_blur_in,
                 qwen_mask_grow_in,
-                session_id_state,
             ],
-            outputs=[qwen_mask_preview_out, progress_html_out, status_out],
+            outputs=[progress_html_out, status_out, client_sync_state],
+            queue=False,
         )
         qwen_run_btn.click(
             fn=None,
@@ -5409,8 +7494,9 @@ def build_ui() -> gr.Blocks:
             outputs=[qwen_mask_data_in],
             js=QWEN_MASK_EXPORT_JS,
             queue=False,
+            show_progress="hidden",
         ).then(
-            fn=run_qwen_edit,
+            fn=_on_start_qwen_edit,
             inputs=[
                 qwen_unet_in,
                 qwen_realism_in,
@@ -5440,21 +7526,13 @@ def build_ui() -> gr.Blocks:
                 qwen_num_generations_in,
                 qwen_resolution_in,
                 qwen_cache_dtype_in,
-                session_id_state,
             ],
-            outputs=[
-                latest_result_out,
-                result_out,
-                last_qwen_image_state,
-                qwen_mask_preview_out,
-                qwen_bulk_zip_out,
-                progress_html_out,
-                status_out,
-            ],
+            outputs=[progress_html_out, status_out, client_sync_state],
+            queue=False,
         )
         qwen_cancel_btn.click(
             fn=request_cancel,
-            inputs=[session_id_state],
+            inputs=[],
             outputs=[status_out],
             queue=False,
         )
@@ -5474,9 +7552,23 @@ def build_ui() -> gr.Blocks:
                 active_model_state,
                 status_out,
             ],
+            queue=False,
+        )
+        h3_enhance_btn.click(
+            fn=_on_start_h3_enhance,
+            inputs=[
+                h3_image_in,
+                h3_last_image_in,
+                h3_prompt_in,
+                h3_audio_prompt_in,
+                h3_duration_in,
+                h3_audio_enabled_in,
+            ],
+            outputs=[progress_html_out, status_out, client_sync_state],
+            queue=False,
         )
         h3_run_btn.click(
-            fn=run_h3_i2v,
+            fn=_on_start_h3_i2v,
             inputs=[
                 h3_image_in,
                 h3_last_image_in,
@@ -5493,17 +7585,136 @@ def build_ui() -> gr.Blocks:
                 h3_sampler_in,
                 h3_scheduler_in,
                 h3_seed_in,
-                session_id_state,
             ],
-            outputs=[video_out, progress_html_out, status_out],
+            outputs=[progress_html_out, status_out, client_sync_state],
+            queue=False,
         )
         h3_cancel_btn.click(
             fn=request_cancel,
-            inputs=[session_id_state],
+            inputs=[],
             outputs=[status_out],
             queue=False,
         )
 
+        studio_sync_outputs = [
+            latest_result_out,
+            result_out,
+            qwen_mask_preview_out,
+            qwen_bulk_zip_out,
+            video_out,
+            progress_html_out,
+            status_out,
+            h3_prompt_in,
+            h3_audio_prompt_in,
+            client_sync_state,
+        ]
+        studio_sync_timer.tick(
+            fn=on_studio_sync_tick,
+            inputs=[client_sync_state],
+            outputs=studio_sync_outputs,
+            queue=False,
+            show_progress="hidden",
+        )
+
+        # --- Full session load / reset wiring ---
+        studio_load_outputs = [
+            model_select,
+            active_model_state,
+            qwen_panel,
+            h3_panel,
+            latest_result_out,
+            result_out,
+            qwen_mask_preview_out,
+            send_to_video_btn,
+            video_out,
+            qwen_bulk_zip_out,
+            progress_html_out,
+            status_out,
+            qwen_mode_in,
+            qwen_bulk_accordion,
+            qwen_inpaint_prompt_group,
+            qwen_inpaint_manual_group,
+            qwen_inpaint_controls_group,
+            qwen_image_in,
+            qwen_bulk_images_in,
+            qwen_ref_image_in,
+            qwen_mask_override_in,
+            qwen_mask_bg_in,
+            qwen_mask_restore_in,
+            qwen_mask_prompt_in,
+            qwen_mask_index_in,
+            qwen_mask_blur_in,
+            qwen_mask_grow_in,
+            qwen_prompt_in,
+            qwen_unet_in,
+            qwen_realism_in,
+            qwen_turbo_in,
+            qwen_denoise_in,
+            qwen_num_generations_in,
+            qwen_lora_1_in,
+            qwen_strength_1_in,
+            qwen_lora_2_in,
+            qwen_strength_2_in,
+            qwen_steps_in,
+            qwen_cfg_in,
+            qwen_seed_in,
+            qwen_sampler_in,
+            qwen_scheduler_in,
+            qwen_cfg_norm_in,
+            qwen_neg_prompt_in,
+            qwen_resolution_in,
+            qwen_cache_dtype_in,
+            h3_variant_in,
+            h3_audio_enabled_in,
+            h3_audio_prompt_in,
+            h3_run_btn,
+            h3_image_in,
+            h3_last_image_in,
+            h3_prompt_in,
+            h3_duration_in,
+            h3_resolution_in,
+            h3_aspect_in,
+            h3_seed_in,
+            h3_steps_in,
+            h3_sampler_in,
+            h3_scheduler_in,
+            h3_cfg_in,
+            h3_neg_prompt_in,
+            viewer_filter_in,
+            viewer_limit_in,
+            viewer_autorefresh_in,
+            viewer_timer,
+            client_sync_state,
+        ]
+        demo.load(
+            fn=on_studio_load,
+            inputs=[],
+            outputs=studio_load_outputs,
+            queue=False,
+            show_progress="hidden",
+        ).then(
+            fn=None,
+            inputs=[qwen_mask_bg_in, qwen_mask_restore_in, qwen_mode_in],
+            outputs=[],
+            js=QWEN_MASK_RESTORE_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        reset_session_btn.click(
+            fn=on_reset_session,
+            inputs=[],
+            outputs=studio_load_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[qwen_mask_bg_in, qwen_mask_restore_in, qwen_mode_in],
+            outputs=[],
+            js=QWEN_MASK_RESTORE_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+
+        # --- Output-Viewer wiring ---
         viewer_outputs = [
             viewer_gallery_out,
             viewer_paths_state,
@@ -5518,8 +7729,8 @@ def build_ui() -> gr.Blocks:
             viewer_video_select,
         ]
         demo.load(
-            fn=on_viewer_manual_refresh,
-            inputs=viewer_inputs,
+            fn=_on_viewer_load_refresh,
+            inputs=[viewer_sig_state, viewer_video_select],
             outputs=viewer_outputs,
             queue=False,
         )
@@ -5530,11 +7741,19 @@ def build_ui() -> gr.Blocks:
             js=QWEN_MASK_PAINTER_INIT_JS,
             queue=False,
         )
+        demo.load(
+            fn=None,
+            inputs=[],
+            outputs=[],
+            js=STUDIO_WAKELOCK_INIT_JS,
+            queue=False,
+        )
         viewer_timer.tick(
             fn=on_viewer_timer_tick,
             inputs=viewer_inputs,
             outputs=viewer_outputs,
             queue=False,
+            show_progress="hidden",
         )
         viewer_refresh_btn.click(
             fn=on_viewer_manual_refresh,
@@ -5548,14 +7767,20 @@ def build_ui() -> gr.Blocks:
             outputs=viewer_outputs,
             queue=False,
         )
-        viewer_limit_in.change(
+        viewer_limit_in.input(
+            fn=lambda lim: _persist_setting("viewer_limit", lim),
+            inputs=[viewer_limit_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        ).then(
             fn=on_viewer_manual_refresh,
             inputs=viewer_inputs,
             outputs=viewer_outputs,
             queue=False,
         )
-        viewer_autorefresh_in.change(
-            fn=on_toggle_viewer_autorefresh,
+        viewer_autorefresh_in.input(
+            fn=_on_viewer_autorefresh_input,
             inputs=[viewer_autorefresh_in],
             outputs=[viewer_timer],
             queue=False,
@@ -5583,11 +7808,12 @@ def build_ui() -> gr.Blocks:
 
 
 if __name__ == "__main__":
+    UI_STATE_DIR.mkdir(parents=True, exist_ok=True)
     app = build_ui()
     launch_kwargs: dict[str, Any] = {
         "server_name": GRADIO_HOST,
         "server_port": GRADIO_PORT,
-        "allowed_paths": [str(OUTPUT_DIR)],
+        "allowed_paths": [str(OUTPUT_DIR), str(UI_STATE_DIR)],
     }
     if _launch_accepts_css():
         launch_kwargs["css"] = CUSTOM_CSS

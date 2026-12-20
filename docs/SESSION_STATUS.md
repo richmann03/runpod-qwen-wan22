@@ -1,6 +1,6 @@
 # Projektstatus & Session-Handoff (`runpod-flux-inpaint`)
 
-Stand: **2026-12-17** *(Wan 2.2 durch MiniMax H3 · 10Eros-Max v1.0 Turbo + Qualität ersetzt → GHCR-Build `ghcr.io/richmann03/runpod-qwen-wan22:v2`)*
+Stand: **2026-12-20** *(Single-Session-Persistenz `/workspace/.ui_state`, entkoppelter Background-Job-Manager, responsive Smartphone-/Desktop-UI + 2-Finger-Pinch-Zoom → Rollback-Tag `pre-single-session` / GHCR `sha-7928eb2`)*
 
 ---
 
@@ -41,8 +41,10 @@ Stand: **2026-12-17** *(Wan 2.2 durch MiniMax H3 · 10Eros-Max v1.0 Turbo + Qual
 
 - `GEMINI.md` — Verbindliche Projektregeln **(a)** bis **(g)**
 - `Dockerfile`, `.dockerignore`, `.github/workflows/build-image.yml` — Image-Rezept & GHCR-Pipeline (`v2`)
-- `docker/download_models.py`, `docker/boot.sh`, `docker/entrypoint.sh` — Auto-Download & Container-Start (`LF`)
-- `webui/app.py` — Gradio Studio (`7860`) mit drei Tabs: **Studio (Generierung)** mit geführten Schritten und Knopf-Erklärungen für **Qwen-Image-2.1 (Bild-Edit / T2I)** (Standard, Inpainting per Prompt Florence-2 + SAM2, Manuelles Inpainting Canvas-Editor, Turbo-Modus, Denoising Strength, 7 Presets, Bulk + ZIP) und **MiniMax H3 · 10Eros-Max (Bild → Video + Ton)** mit Umschalter **⚡ Turbo** (8 Steps, `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ`) & **🎬 Qualität** (20 Steps ohne Turbo, `10Eros_Max_raw_v1.0_ref2va_int8`), optionalem Endbild (First-Last-Frame), Audio-Prompt für nativen Stereo-Ton, 24-FPS `17k+5` Raster, echtem Sofort-Abbruch (`POST /interrupt` + `POST /queue {"clear": true}`), Live-Fortschrittsbalken + ETA (`/ws`) und direkter Qwen→H3-Übergabe — zweiter Tab **`Output-Viewer (Live)`** (`queue=False`, 5-Sek.-Auto-Refresh via `gr.Timer` für `/workspace/output`) — dritter Tab **`Hilfe & Anleitung`** (`HELP_GUIDE_MD`).
+- `docker/download_models.py`, `docker/boot.sh`, `docker/entrypoint.sh` — Auto-Download & Container-Start (`LF`; `boot.sh` legt `/workspace/.ui_state` an und exportiert `UI_STATE_DIR`)
+- `webui/app.py` — Gradio Studio (`7860`) als **Single-Session-App** (`SingleSessionStore` unter `/workspace/.ui_state` + entkoppelter `SingleSessionJobManager` mit 1,5-s-`gr.Timer`-Sync & flackerfreien Revisionszählern für PC ↔ Smartphone, sperr-resistente Hintergrund-Jobs, geräteübergreifender Sofort-Abbruch via `POST /interrupt` + `POST /queue {"clear": true}`), responsives Mobile-/Desktop-Layout (kompakte Kopfleiste inkl. optionalem JS-Wake-Lock-Toggle, 2-spaltiges Preset-Grid, sticky Ergebnisspalte auf Desktop, Progressbar ganz oben, `Session-Verwaltung`-Reset ohne `/workspace/output` anzufassen) und Canvas-Maskeneditor mit Auto-Sync/Restore & 2-Finger-Pinch-Zoom/Pan. Drei Tabs: **Studio (Generierung)** (**Qwen-Image-2.1** Standard/Prompt-Inpaint/Manuelles Inpainting, 7 Presets, Bulk + ZIP; **MiniMax H3 · 10Eros-Max** Turbo 8 Steps / Qualität 20 Steps, Audio-Toggle, lokaler Qwen3-VL-4B Prompt-Enhancer, 24-FPS `17k+5` bis `15 s`), **`Output-Viewer (Live)`** (5-Sek.-Auto-Refresh via `gr.Timer`) und **`Hilfe & Anleitung`** (`HELP_GUIDE_MD`).
+- `tests/test_single_session.py` — Automatisierte Unit- & Statik-Tests für `SingleSessionStore`, `SingleSessionJobManager`, Anti-Feedback-Loop-Checks (`.input()` statt `.change()`) und `LF`-Prüfung auf `docker/boot.sh`
+- Rollback-Sicherung: Git-Tag `pre-single-session` auf `7928eb2` (auf `origin` gepusht), zugehöriges fertiges Image `ghcr.io/richmann03/runpod-qwen-wan22:sha-7928eb2`
 - `workflows/qwen_21_edit_api.json` — Gegen `/object_info` validierter API-Workflow für Qwen-Image-2.1 (MiniMax H3 wird dynamisch gegen das live `/object_info` gebaut & validiert)
 - `docs/qwen21_nodes_filtered.json` — Gefilterte Node-Schemas für Qwen-Image-2.1 (niemals `docs/object_info.json` komplett laden!)
 - `docs/wan22_loras_installed.md` — Historische Referenz der früheren Wan-2.2-LoRAs

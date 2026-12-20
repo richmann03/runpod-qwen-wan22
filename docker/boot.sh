@@ -34,7 +34,8 @@ mkdir -p \
   "${WORKSPACE_DIR}/.cache/huggingface" \
   "${WORKSPACE_DIR}/.cache/torch" \
   "${WORKSPACE_DIR}/.cache/gradio" \
-  "${WORKSPACE_DIR}/.cache/dl_tmp"
+  "${WORKSPACE_DIR}/.cache/dl_tmp" \
+  "${WORKSPACE_DIR}/.ui_state"
 
 START_LOG="${LOGS_DIR}/start.log"
 log() {
@@ -71,6 +72,7 @@ export HF_HUB_DISABLE_TELEMETRY=1
 export HF_XET_HIGH_PERFORMANCE=1
 export TORCH_HOME="${WORKSPACE_DIR}/.cache/torch"
 export GRADIO_TEMP_DIR="${WORKSPACE_DIR}/.cache/gradio"
+export UI_STATE_DIR="${WORKSPACE_DIR}/.ui_state"
 export COMFYUI_URL="http://127.0.0.1:${COMFYUI_PORT}"
 export LORAS_DIR="${WORKSPACE_DIR}/ComfyUI/models/loras"
 export DIFFUSION_MODELS_DIR="${WORKSPACE_DIR}/ComfyUI/models/diffusion_models"
