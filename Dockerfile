@@ -22,7 +22,7 @@ RUN /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python \
       --index-url https://download.pytorch.org/whl/cu128 && \
     /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python \
       "gradio>=5.0.0" "requests>=2.32.0" "pillow>=10.0.0" "huggingface_hub>=0.30.0" "hf_xet" \
-      "opencv-python-headless>=4.10.0" "onnx>=1.16.0" "onnxruntime-gpu>=1.21.0"
+      "opencv-python-headless>=4.10.0" "onnx>=1.16.0" "onnxruntime-gpu>=1.21.0,<1.27.0"
 
 # Layer 3: ComfyUI + custom nodes + requirements
 ARG COMFYUI_CACHE_BUST=2026-12-17-h3
