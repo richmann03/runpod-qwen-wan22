@@ -57,7 +57,7 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | `loras/` | `chatrlabs-omni-lora-v0.1-bf16.safetensors` | 0.67 GB | `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` |
 | `loras/` | `chatrlabs-omni-turbo-8step-fp32.safetensors` | 0.67 GB | `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` |
 
-### MiniMax H3 · 10Eros-Max v1.0 (~75.3 GB)
+### MiniMax H3 · 10Eros-Max v1.0 (~76.0 GB)
 | Ordner | Datei | Größe | Quelle (Hugging Face) |
 | --- | --- | ---: | --- |
 | `diffusion_models/` | `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` | 22.89 GB | `TenStrip/10Eros-Max` |
@@ -65,6 +65,7 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | `text_encoders/` | `qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors` | 26.36 GB | `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot` |
 | `vae/` | `minimax_h3_video_vae_fp16.safetensors` | 5.21 GB | `Comfy-Org/MiniMax-H3` |
 | `vae/` | `minimax_h3_audio_vae_fp32.safetensors` | 0.61 GB | `Comfy-Org/MiniMax-H3` |
+| `latent_upscale_models/` | `minimax_h3_latent_upscaler_3d_v1_bf16.safetensors` | 0.69 GB | `Comfy-Org/MiniMax-H3` |
 
 ### Auto-Masking (On-Demand beim ersten Auto-Maske-Lauf)
 Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/ComfyUI/models/` geladen:
@@ -119,13 +120,14 @@ Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umscha
   - Im Änderungs-Prompt explizit auf `<image1>` verankern (`keeping the exact same slim body silhouette, exact original natural body proportions, do not enlarge any body parts`) oder den integrierten Inpainting-Modus (`Inpainting per Prompt` oder `Manuelles Inpainting`) nutzen, um den Bereich außerhalb der Maske unverändert zu halten.
 
 ### MiniMax H3 · 10Eros-Max v1.0 (dynamischer Graph gegen `/object_info`)
-- **Node-Kette:** `UNETLoader` → `CLIPLoader (type: "minimax")` + `VAELoader` (Video & optional Audio) + `LoadImage` (Startbild & optional Endbild) → `MiniMaxH3ImageToVideo` → `BasicGuider` (`CFG = 1.0`, oder `CFGGuider` + `CLIPTextEncode` bei `CFG > 1.0`) → `RandomNoise` / `KSamplerSelect` / `BasicScheduler` → `SamplerCustomAdvanced` → `VAEDecode` + optional `VAEDecodeAudio` → `CreateVideo (24 FPS)` → `SaveVideo` (`format: "mp4"`, `format.codec: "h264"`).
+- **Node-Kette:** `UNETLoader` → `MiniMaxH3SigmaShift (12/3)` → `CLIPLoader (type: "minimax")` + `VAELoader` (Video & optional Audio) + `LoadImage` (Startbild, optional Gesichts-Referenz & Endbild) → `MiniMaxH3ImageToVideo` (I2V) **oder** `MiniMaxH3ReferenceToVideo` (`ref_image_size: "max"`, `<Picture 1>`/`<Picture 2>`) + `MiniMaxH3AddGuide` (Frame-0/-1-Anker) → `BasicGuider` (`CFG = 1.0`, oder `CFGGuider` + `CLIPTextEncode` bei `CFG > 1.0`) → `SamplerCustomAdvanced` (Pass 1) → *(bei aktivem 2-Pass)* `LatentUpscaleModelLoader` + `MiniMaxH3LatentUpscaleWithModel` → High-Res Conditioning/Anker → `SamplerCustomAdvanced` (Pass 2, `shift=12`-kompensiertes Denoise) → `VAEDecode` (Pass 2) + optional `VAEDecodeAudio` (immer Pass 1) → `CreateVideo (24 FPS)` → `SaveVideo` (`format: "mp4"`, `format.codec: "h264"`).
 - **Modi in der Web-UI:**
-  - **⚡ Turbo (Standard):** `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA), `8 Steps`, `euler / simple`, `CFG 1.0`.
-  - **🎬 Qualität (ohne Turbo):** `10Eros_Max_raw_v1.0_ref2va_int8`, `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Deutlich langsamer, aber sauberere Bewegung & besserer nativer Ton.
+  - **⚡ Turbo (Standard):** `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA), `8 Steps` (Pass 2: `4`), `euler / simple`, `CFG 1.0`.
+  - **🎬 Qualität (ohne Turbo):** `10Eros_Max_raw_v1.0_ref2va_int8`, `20 Steps` (Pass 2: `6`), `res_multistep / simple`, `CFG 1.0`. Im `Auto`-Conditioning-Modus läuft dieses Modell nativ über `MiniMaxH3ReferenceToVideo` + `MiniMaxH3AddGuide`.
+- **2-Pass 3D-Latent-Upscaler (Standard an):** Skaliert den 24-Kanal-Video-Latent per `minimax_h3_latent_upscaler_3d_v1_bf16.safetensors` direkt im Latent-Raum (`480p → 720p` bzw. `640p → 1080p`) und verfeinert mit invertiertem `shift_video=12.0`-Start-Sigma (`0.30`). Stereo-Audio wird direkt aus Pass 1 dekodiert.
 - **Audio-Ausschalter (`🔊 Nativen H3-Ton (Audio) generieren`):** Standardmäßig aktiv; deaktiviert wird ein stummes MP4 ohne Tonspur erzeugt (Audio-VAE und `VAEDecodeAudio` werden übersprungen).
 - **✨ Prompt verbessern (KI):** Analysiert Startbild (und optional Endbild) + Stichwort-Prompt lokal mit `huihui-ai/Huihui-Qwen3-VL-4B-Instruct-abliterated` (On-Demand-Download ~8.9 GB beim ersten Klick, anschließend vollständiges VRAM-Cleanup) und erzeugt einen englischen MiniMax-H3-Video- und Audio-Prompt.
-- **Auflösung & Dauer:** `480p` oder `720p` mit wählbarem Seitenverhältnis (`Auto`, `16:9`, `9:16`, `1:1`, auf Vielfache von `32` gerundet, max. `768×1344` px); Dauer `2.0–15.0 s` wird automatisch auf das H3-Blockraster (`17k + 5` Frames bei `24 FPS`, z. B. `5 s → 124 Frames`) aufgerundet.
+- **Auflösung & Dauer:** `480p`, `720p` *(Standard)* oder `1080p (2-Pass HD)` mit wählbarem Seitenverhältnis (`Auto`, `16:9`, `9:16`, `1:1`, auf Vielfache von `32` gerundet); Dauer `2.0–15.0 s` wird automatisch auf das H3-Blockraster (`17k + 5` Frames bei `24 FPS`, z. B. `5 s → 124 Frames`) aufgerundet.
 - **Qwen → MiniMax H3 Übergabe:** Button **`Letztes Qwen-Bild → MiniMax H3 übernehmen`** lädt das letzte Qwen-Ergebnis direkt als Startbild, leert VRAM per `/free` und wechselt in den Video-Modus.
 
 ---

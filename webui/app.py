@@ -863,10 +863,12 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 
 ### MiniMax H3 · 10Eros-Max v1.0 (Video + Stereo-Ton)
 - **⚡ Turbo (Standard):** Nutzt `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA, pixelgenaues Startbild, optional auch Endbild). Standard: `8 Steps`, `euler / simple`, `CFG 1.0`.
-- **🎬 Qualität (ohne Turbo):** Nutzt `10Eros_Max_raw_v1.0_ref2va_int8` ohne Turbo-Verschmelzung. Standard: `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Deutlich langsamer, liefert aber sauberere Bewegung und besseren nativen H3-Ton.
+- **🎬 Qualität (ohne Turbo):** Nutzt `10Eros_Max_raw_v1.0_ref2va_int8` ohne Turbo-Verschmelzung. Standard: `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Im `Auto`-Conditioning-Modus läuft `raw_v1.0_ref2va` nativ über `MiniMaxH3ReferenceToVideo` (`<Picture 1>`, optional `<Picture 2>` Gesichts-Close-up) + `MiniMaxH3AddGuide`-Startbild-Anker.
+- **✨ 2-Pass 3D-Latent-Upscaler (Standard an):** Erzeugt in Pass 1 das Video bei `480p`/`640p` (~0.4–0.7 MP), skaliert den 24-Kanal-Video-Latent per `MiniMaxH3LatentUpscaleWithModel` (`minimax_h3_latent_upscaler_3d_v1_bf16.safetensors`) direkt im Latent-Raum auf Zielauflösung (`720p` oder `1080p`) hoch und verfeinert in Pass 2 mit invertiertem `shift_video=12.0`-Sigma (`denoise` ~`0.30`) & High-Res-Startbild-Anker für deutlich stabilere, schärfere Gesichter. Die Tonspur bleibt verlustfrei aus Pass 1 erhalten.
+- **Gesichts-Referenz & Conditioning-Modus:** Über `Conditioning / Identitäts-Anker` lässt sich zwischen `Auto`, `I2V`, `Ref2VA + Start-Anker` und `Ref2VA pur` wählen. Optional kannst du unter **Endbild & Gesichts-Referenz** ein scharfes Gesichts-Close-up (`<Picture 2>`) hinterlegen (`ref_image_size = max` für beste Identitätstreue).
 - **🔊 Tonspur umschaltbar:** Über die Checkbox `🔊 Nativen H3-Ton (Audio) generieren` lässt sich die Tonspur komplett ausschalten (stummes MP4, überspringt Audio-VAE).
 - **✨ Prompt verbessern (KI):** Analysiert auf Wunsch das Startbild (und optional Endbild) lokal mit `Huihui-Qwen3-VL-4B-abliterated` und formuliert aus kurzen Stichworten einen detaillierten englischen MiniMax-H3-Video- und Audio-Prompt.
-- **Dauer & Auflösung:** `24 FPS` auf dem H3-Blockraster (`17k + 5` Frames, z. B. `5 s → 124 Frames`, bis `15 s`), `480p` oder `720p` (Seitenverhältnis wählbar, Vielfache von `32`, max. `768×1344` px).
+- **Dauer & Auflösung:** `24 FPS` auf dem H3-Blockraster (`17k + 5` Frames, z. B. `5 s → 124 Frames`, bis `15 s`), `480p`, `720p` *(Standard)* oder `1080p (2-Pass HD)` (Seitenverhältnis wählbar, Vielfache von `32`).
 
 ---
 
@@ -946,6 +948,7 @@ H3_MODEL_QUALITY = "10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
 H3_DEFAULT_TEXT_ENCODER = "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors"
 H3_DEFAULT_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
 H3_DEFAULT_AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
+H3_DEFAULT_LATENT_UPSCALER = "minimax_h3_latent_upscaler_3d_v1_bf16.safetensors"
 H3_ENHANCER_MODEL_ID = os.environ.get(
     "H3_ENHANCER_MODEL_ID", "huihui-ai/Huihui-Qwen3-VL-4B-Instruct-abliterated"
 )
@@ -965,17 +968,37 @@ H3_QUALITY_STEPS = 20
 H3_QUALITY_SAMPLER = "res_multistep"
 H3_QUALITY_SCHEDULER = "simple"
 
+H3_SHIFT_VIDEO = 12.0
+H3_SHIFT_AUDIO = 3.0
+H3_TURBO_PASS2_STEPS = 4
+H3_QUALITY_PASS2_STEPS = 6
+H3_DEFAULT_PASS2_DENOISE = 0.30
+
 H3_DEFAULT_CFG = 1.0
 H3_FPS = 24
 H3_CANVAS_MULTIPLE = 32
 H3_MAX_PIXELS = 768 * 1344
+H3_MAX_PIXELS_2PASS = 1920 * 1088
 
 H3_SAMPLER_CHOICES = ["euler", "lcm", "res_multistep", "er_sde"]
 H3_SCHEDULER_CHOICES = ["simple", "sgm_uniform", "beta"]
 
 H3_RES_480P = "480p (schnell, ~0.4 MP)"
-H3_RES_720P = "720p (scharf, langsam)"
-H3_RES_CHOICES = [H3_RES_480P, H3_RES_720P]
+H3_RES_720P = "720p (scharf, ~0.95 MP · empfohlen)"
+H3_RES_1080P = "1080p (2-Pass HD, ~1.8 MP)"
+H3_RES_CHOICES = [H3_RES_480P, H3_RES_720P, H3_RES_1080P]
+
+H3_COND_MODE_AUTO = "Auto (Turbo: I2V · Qualität / Gesichts-Ref: Ref2VA + Start-Anker)"
+H3_COND_MODE_I2V = "I2V (First/Last Frame – pixelgenaues Startbild)"
+H3_COND_MODE_REF2VA_ANCHOR = "Ref2VA + Start-Anker (max. Gesichtstreue + Startbild fix)"
+H3_COND_MODE_REF2VA_PURE = "Ref2VA pur (max. Gesichtstreue, freie Kamera)"
+H3_COND_MODE_CHOICES = [
+    H3_COND_MODE_AUTO,
+    H3_COND_MODE_I2V,
+    H3_COND_MODE_REF2VA_ANCHOR,
+    H3_COND_MODE_REF2VA_PURE,
+]
+H3_REF_SIZE_CHOICES = ["max", "match"]
 
 H3_ASPECT_AUTO = "Auto (wie Startbild)"
 H3_ASPECT_16_9 = "16:9"
@@ -1005,6 +1028,19 @@ H3_NODE_VAE_DECODE = "14"
 H3_NODE_VAE_DECODE_AUDIO = "15"
 H3_NODE_CREATE_VIDEO = "16"
 H3_NODE_SAVE_VIDEO = "17"
+H3_NODE_SHIFT = "18"
+H3_NODE_REF_IMAGE = "19"
+H3_NODE_ADD_GUIDE_FIRST = "20"
+H3_NODE_ADD_GUIDE_LAST = "21"
+H3_NODE_UPSCALER_LOAD = "22"
+H3_NODE_UPSCALE = "23"
+H3_NODE_I2V_P2 = "24"
+H3_NODE_ADD_GUIDE_FIRST_P2 = "25"
+H3_NODE_ADD_GUIDE_LAST_P2 = "26"
+H3_NODE_GUIDER_P2 = "27"
+H3_NODE_NOISE_P2 = "28"
+H3_NODE_SCHEDULER_P2 = "29"
+H3_NODE_SAMPLER_P2 = "30"
 
 H3_REQUIRED_NODES = (
     "UNETLoader",
@@ -1024,18 +1060,31 @@ H3_REQUIRED_NODES = (
 
 _H3_NODE_LABELS: dict[str, str] = {
     H3_NODE_UNET: "10Eros-Max Modell laden",
+    H3_NODE_SHIFT: "MiniMax H3 Sigma-Shift (12/3)",
     H3_NODE_CLIP: "Qwen3-VL-32B Ultra-Heretic (INT8 ConvRot) Text-Encoder laden",
     H3_NODE_VIDEO_VAE: "H3 Video-VAE laden",
     H3_NODE_AUDIO_VAE: "H3 Audio-VAE laden",
     H3_NODE_FIRST_FRAME: "Startbild laden",
     H3_NODE_LAST_FRAME: "Endbild laden",
-    H3_NODE_I2V: "MiniMax H3 Conditioning & Latent",
+    H3_NODE_REF_IMAGE: "Gesichts-Referenz laden",
+    H3_NODE_I2V: "MiniMax H3 Conditioning & Latent (Pass 1)",
+    H3_NODE_ADD_GUIDE_FIRST: "Startbild-Anker setzen (Pass 1)",
+    H3_NODE_ADD_GUIDE_LAST: "Endbild-Anker setzen (Pass 1)",
     H3_NODE_NEG_PROMPT: "Negativ-Prompt enkodieren",
-    H3_NODE_GUIDER: "Guider vorbereiten",
-    H3_NODE_NOISE: "Noise-Seed setzen",
+    H3_NODE_GUIDER: "Guider vorbereiten (Pass 1)",
+    H3_NODE_NOISE: "Noise-Seed setzen (Pass 1)",
     H3_NODE_SAMPLER_SELECT: "Sampler wählen",
-    H3_NODE_SCHEDULER: "Scheduler berechnen",
-    H3_NODE_SAMPLER: "Sampling (MiniMax H3)",
+    H3_NODE_SCHEDULER: "Scheduler berechnen (Pass 1)",
+    H3_NODE_SAMPLER: "Sampling Pass 1 (MiniMax H3)",
+    H3_NODE_UPSCALER_LOAD: "3D-Latent-Upscaler laden",
+    H3_NODE_UPSCALE: "3D-Latent-Upscale (2-Pass)",
+    H3_NODE_I2V_P2: "High-Res Conditioning (Pass 2)",
+    H3_NODE_ADD_GUIDE_FIRST_P2: "High-Res Startbild-Anker (Pass 2)",
+    H3_NODE_ADD_GUIDE_LAST_P2: "High-Res Endbild-Anker (Pass 2)",
+    H3_NODE_GUIDER_P2: "Guider vorbereiten (Pass 2)",
+    H3_NODE_NOISE_P2: "Noise-Seed setzen (Pass 2)",
+    H3_NODE_SCHEDULER_P2: "Scheduler berechnen (Pass 2)",
+    H3_NODE_SAMPLER_P2: "Sampling Pass 2 (Detail-Refinement)",
     H3_NODE_VAE_DECODE: "Video-VAE Decode",
     H3_NODE_VAE_DECODE_AUDIO: "Audio-VAE Decode",
     H3_NODE_CREATE_VIDEO: "Video + Stereo-Ton muxen",
@@ -1684,39 +1733,136 @@ def h3_align_frame_count(duration_s: float, fps: int = H3_FPS) -> int:
     return int(n)
 
 
-def compute_h3_dimensions(
-    image: Image.Image | None,
-    resolution_preset: str,
-    aspect_preset: str,
-) -> tuple[int, int]:
-    """Compute (width, height) divisible by 32 within MiniMax H3 canvas limits."""
-    if aspect_preset == H3_ASPECT_9_16:
-        ratio = 9.0 / 16.0
-    elif aspect_preset == H3_ASPECT_1_1:
-        ratio = 1.0
-    elif aspect_preset == H3_ASPECT_16_9:
-        ratio = 16.0 / 9.0
-    elif image is not None and image.size[0] > 0 and image.size[1] > 0:
-        ratio = image.size[0] / image.size[1]
-    else:
-        ratio = 16.0 / 9.0
+def _normalize_h3_resolution(value: Any) -> str:
+    """Map current and legacy MiniMax H3 resolution labels to the current constants."""
+    text = str(value or "").strip()
+    if text in H3_RES_CHOICES:
+        return text
+    low = text.lower()
+    if "1080p" in low:
+        return H3_RES_1080P
+    if "480p" in low:
+        return H3_RES_480P
+    if "720p" in low:
+        return H3_RES_720P
+    return H3_RES_720P
 
-    short_edge = 720 if resolution_preset == H3_RES_720P else 480
+
+def _normalize_h3_cond_mode(value: Any) -> str:
+    """Validate and normalize the MiniMax H3 conditioning mode dropdown value."""
+    text = str(value or "").strip()
+    if text in H3_COND_MODE_CHOICES:
+        return text
+    return H3_COND_MODE_AUTO
+
+
+def resolve_h3_cond_mode(
+    cond_mode: str, is_quality: bool, has_ref_image: bool
+) -> str:
+    """Resolve UI conditioning selector to internal mode: 'i2v', 'ref2va_anchor', or 'ref2va_pure'."""
+    norm = _normalize_h3_cond_mode(cond_mode)
+    if norm == H3_COND_MODE_I2V:
+        return "i2v"
+    if norm == H3_COND_MODE_REF2VA_ANCHOR:
+        return "ref2va_anchor"
+    if norm == H3_COND_MODE_REF2VA_PURE:
+        return "ref2va_pure"
+    if is_quality or has_ref_image:
+        return "ref2va_anchor"
+    return "i2v"
+
+
+def _h3_sigma_to_basic_denoise(
+    target_sigma: float, shift_video: float = H3_SHIFT_VIDEO
+) -> float:
+    """Invert flow-matching shift sigma(t) = s*t / (1 + (s-1)*t) so BasicScheduler starts at target_sigma."""
+    s = max(0.05, min(0.95, float(target_sigma)))
+    sv = max(1.0, float(shift_video))
+    return max(0.005, min(1.0, s / (sv - (sv - 1.0) * s)))
+
+
+def _format_h3_ref2va_prompt(prompt: str, has_extra_ref: bool) -> str:
+    """Prefix explicit <Picture 1>/<Picture 2> identity binding for MiniMaxH3ReferenceToVideo."""
+    text = (prompt or "").strip()
+    if "<picture 1>" in text.lower():
+        return text
+    if has_extra_ref:
+        prefix = (
+            "Using the scene from <Picture 1> while strictly preserving the exact "
+            "face and identity of the person in <Picture 2>. "
+        )
+    else:
+        prefix = "Using the exact person, face, and appearance from <Picture 1>. "
+    return f"{prefix}{text}" if text else prefix.strip()
+
+
+def _h3_aspect_ratio(image: Image.Image | None, aspect_preset: str) -> float:
+    """Compute target width/height ratio from preset or input image."""
+    if aspect_preset == H3_ASPECT_9_16:
+        return 9.0 / 16.0
+    if aspect_preset == H3_ASPECT_1_1:
+        return 1.0
+    if aspect_preset == H3_ASPECT_16_9:
+        return 16.0 / 9.0
+    if image is not None and image.size[0] > 0 and image.size[1] > 0:
+        return image.size[0] / image.size[1]
+    return 16.0 / 9.0
+
+
+def _h3_round_dims(
+    ratio: float, short_edge: float, max_pixels: int, max_dim: int = 1344
+) -> tuple[int, int]:
+    """Compute (width, height) divisible by 32 within pixel budget and dimension bounds."""
     if ratio >= 1.0:
         w, h = short_edge * ratio, float(short_edge)
     else:
         w, h = float(short_edge), short_edge / ratio
 
-    if w * h > H3_MAX_PIXELS:
-        scale = math.sqrt(H3_MAX_PIXELS / (w * h))
+    if w * h > max_pixels:
+        scale = math.sqrt(max_pixels / (w * h))
         w *= scale
         h *= scale
 
     def _round_mult(val: float) -> int:
         rounded = int(round(val / H3_CANVAS_MULTIPLE) * H3_CANVAS_MULTIPLE)
-        return max(256, min(1344, rounded))
+        return max(256, min(max_dim, rounded))
 
     return _round_mult(w), _round_mult(h)
+
+
+def compute_h3_dimensions(
+    image: Image.Image | None,
+    resolution_preset: str,
+    aspect_preset: str,
+) -> tuple[int, int]:
+    """Compute single-pass (width, height) divisible by 32 within MiniMax H3 native canvas limits."""
+    norm_res = _normalize_h3_resolution(resolution_preset)
+    ratio = _h3_aspect_ratio(image, aspect_preset)
+    short_edge = 480.0 if norm_res == H3_RES_480P else 720.0
+    return _h3_round_dims(ratio, short_edge, H3_MAX_PIXELS, max_dim=1344)
+
+
+def compute_h3_two_pass_dimensions(
+    image: Image.Image | None,
+    resolution_preset: str,
+    aspect_preset: str,
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Compute ((w1, h1), (w2, h2)) divisible by 32 for 2-pass MiniMax H3 3D latent upscaling."""
+    norm_res = _normalize_h3_resolution(resolution_preset)
+    ratio = _h3_aspect_ratio(image, aspect_preset)
+    if norm_res == H3_RES_1080P:
+        p1 = _h3_round_dims(ratio, 640.0, 640 * 1120, max_dim=1344)
+        p2 = _h3_round_dims(ratio, 1088.0, H3_MAX_PIXELS_2PASS, max_dim=1920)
+    else:
+        # Both 480p and 720p targets start at 480p (~0.4 MP) and refine at 720p (~0.95 MP)
+        p1 = _h3_round_dims(ratio, 480.0, H3_MAX_PIXELS, max_dim=1344)
+        p2 = _h3_round_dims(ratio, 720.0, H3_MAX_PIXELS, max_dim=1344)
+    if p2 == p1:
+        p2 = (
+            min(1920, p1[0] + H3_CANVAS_MULTIPLE),
+            min(1920, p1[1] + H3_CANVAS_MULTIPLE),
+        )
+    return p1, p2
 
 
 def _h3_node_inputs(schema: dict[str, Any]) -> dict[str, Any]:
@@ -2489,11 +2635,33 @@ def build_h3_i2v_graph(
     seed: int,
     enable_audio: bool = True,
     filename_prefix: str = "video/H3_10Eros",
+    ref_image_name: str | None = None,
+    cond_mode: str = "i2v",
+    ref_image_size: str = "max",
+    two_pass: bool = False,
+    upscale_width: int | None = None,
+    upscale_height: int | None = None,
+    pass2_steps: int = H3_TURBO_PASS2_STEPS,
+    pass2_denoise: float = H3_DEFAULT_PASS2_DENOISE,
+    upscale_model: str = H3_DEFAULT_LATENT_UPSCALER,
 ) -> dict[str, Any]:
-    """Build and validate a MiniMax H3 / 10Eros-Max ComfyUI API workflow against /object_info."""
-    required_nodes = list(H3_REQUIRED_NODES)
+    """Build and validate a MiniMax H3 / 10Eros-Max ComfyUI API workflow (1/2-pass, I2V/Ref2VA)."""
+    is_ref2va = cond_mode in ("ref2va_anchor", "ref2va_pure")
+    required_nodes = [
+        n
+        for n in H3_REQUIRED_NODES
+        if not (is_ref2va and n == "MiniMaxH3ImageToVideo")
+    ]
+    if is_ref2va:
+        required_nodes.append("MiniMaxH3ReferenceToVideo")
+        if cond_mode == "ref2va_anchor":
+            required_nodes.append("MiniMaxH3AddGuide")
     if enable_audio:
         required_nodes.append("VAEDecodeAudio")
+    if two_pass:
+        required_nodes.extend(
+            ["LatentUpscaleModelLoader", "MiniMaxH3LatentUpscaleWithModel"]
+        )
     missing_nodes = [n for n in required_nodes if n not in object_info]
     if missing_nodes:
         raise RuntimeError(
@@ -2555,6 +2723,21 @@ def build_h3_i2v_graph(
             )
         audio_vae = _h3_pick(audio_vae_opts, H3_DEFAULT_AUDIO_VAE, ("audio_vae",))
 
+    used_upscaler: str | None = None
+    if two_pass:
+        upscaler_opts = _extract_combo_options(
+            _h3_node_inputs(object_info["LatentUpscaleModelLoader"]).get("model_name")
+        ) or []
+        if not upscaler_opts:
+            raise RuntimeError(
+                f"3D-Latent-Upscaler '{H3_DEFAULT_LATENT_UPSCALER}' fehlt unter "
+                "/workspace/ComfyUI/models/latent_upscale_models/ – bitte Datei nachladen "
+                "oder '2-Pass 3D-Latent-Upscaler' deaktivieren."
+            )
+        used_upscaler = _h3_pick(
+            upscaler_opts, upscale_model, ("minimax_h3", "upscaler")
+        )
+
     sampler_opts = _extract_combo_options(
         _h3_node_inputs(object_info["KSamplerSelect"]).get("sampler_name")
     ) or []
@@ -2600,34 +2783,108 @@ def build_h3_i2v_graph(
             "inputs": {"vae_name": audio_vae},
         }
 
-    h3_inputs: dict[str, Any] = {
-        "clip": [H3_NODE_CLIP, 0],
-        "vae": [H3_NODE_VIDEO_VAE, 0],
-        "prompt": full_prompt,
-        "width": int(width),
-        "height": int(height),
-        "length": int(length),
-    }
+    if "MiniMaxH3SigmaShift" in object_info:
+        prompt_graph[H3_NODE_SHIFT] = {
+            "class_type": "MiniMaxH3SigmaShift",
+            "inputs": {
+                "model": [H3_NODE_UNET, 0],
+                "shift_video": float(H3_SHIFT_VIDEO),
+                "shift_audio": float(H3_SHIFT_AUDIO),
+            },
+        }
+        model_ref: list[Any] = [H3_NODE_SHIFT, 0]
+    else:
+        model_ref = [H3_NODE_UNET, 0]
+
     if first_image_name:
         prompt_graph[H3_NODE_FIRST_FRAME] = {
             "class_type": "LoadImage",
             "inputs": {"image": first_image_name},
         }
-        h3_inputs["first_frame"] = [H3_NODE_FIRST_FRAME, 0]
     if last_image_name:
         prompt_graph[H3_NODE_LAST_FRAME] = {
             "class_type": "LoadImage",
             "inputs": {"image": last_image_name},
         }
-        h3_inputs["last_frame"] = [H3_NODE_LAST_FRAME, 0]
+    if ref_image_name:
+        prompt_graph[H3_NODE_REF_IMAGE] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": ref_image_name},
+        }
 
-    prompt_graph[H3_NODE_I2V] = {
-        "class_type": "MiniMaxH3ImageToVideo",
-        "inputs": h3_inputs,
-    }
+    if is_ref2va:
+        used_ref_size = ref_image_size if ref_image_size in H3_REF_SIZE_CHOICES else "max"
+        ref_inputs: dict[str, Any] = {
+            "clip": [H3_NODE_CLIP, 0],
+            "vae": [H3_NODE_VIDEO_VAE, 0],
+            "prompt": _format_h3_ref2va_prompt(full_prompt, bool(ref_image_name)),
+            "width": int(width),
+            "height": int(height),
+            "length": int(length),
+            "ref_image_size": used_ref_size,
+        }
+        if enable_audio and audio_vae is not None:
+            ref_inputs["audio_vae"] = [H3_NODE_AUDIO_VAE, 0]
+        ref_idx = 1
+        if first_image_name:
+            ref_inputs[f"ref_images.ref_image_{ref_idx}"] = [H3_NODE_FIRST_FRAME, 0]
+            ref_idx += 1
+        if ref_image_name:
+            ref_inputs[f"ref_images.ref_image_{ref_idx}"] = [H3_NODE_REF_IMAGE, 0]
+        prompt_graph[H3_NODE_I2V] = {
+            "class_type": "MiniMaxH3ReferenceToVideo",
+            "inputs": ref_inputs,
+        }
+        pass1_cond_ref: list[Any] = [H3_NODE_I2V, 0]
+        pass1_latent_ref: list[Any] = [H3_NODE_I2V, 1]
+        if cond_mode == "ref2va_anchor":
+            if first_image_name:
+                prompt_graph[H3_NODE_ADD_GUIDE_FIRST] = {
+                    "class_type": "MiniMaxH3AddGuide",
+                    "inputs": {
+                        "positive": pass1_cond_ref,
+                        "vae": [H3_NODE_VIDEO_VAE, 0],
+                        "latent": pass1_latent_ref,
+                        "image": [H3_NODE_FIRST_FRAME, 0],
+                        "frame_idx": 0,
+                    },
+                }
+                pass1_cond_ref = [H3_NODE_ADD_GUIDE_FIRST, 0]
+            if last_image_name:
+                prompt_graph[H3_NODE_ADD_GUIDE_LAST] = {
+                    "class_type": "MiniMaxH3AddGuide",
+                    "inputs": {
+                        "positive": pass1_cond_ref,
+                        "vae": [H3_NODE_VIDEO_VAE, 0],
+                        "latent": pass1_latent_ref,
+                        "image": [H3_NODE_LAST_FRAME, 0],
+                        "frame_idx": -1,
+                    },
+                }
+                pass1_cond_ref = [H3_NODE_ADD_GUIDE_LAST, 0]
+    else:
+        h3_inputs: dict[str, Any] = {
+            "clip": [H3_NODE_CLIP, 0],
+            "vae": [H3_NODE_VIDEO_VAE, 0],
+            "prompt": full_prompt,
+            "width": int(width),
+            "height": int(height),
+            "length": int(length),
+        }
+        if first_image_name:
+            h3_inputs["first_frame"] = [H3_NODE_FIRST_FRAME, 0]
+        if last_image_name:
+            h3_inputs["last_frame"] = [H3_NODE_LAST_FRAME, 0]
+        prompt_graph[H3_NODE_I2V] = {
+            "class_type": "MiniMaxH3ImageToVideo",
+            "inputs": h3_inputs,
+        }
+        pass1_cond_ref = [H3_NODE_I2V, 0]
+        pass1_latent_ref = [H3_NODE_I2V, 1]
 
     used_cfg = max(1.0, float(cfg))
-    if used_cfg > 1.0 and "CFGGuider" in object_info and "CLIPTextEncode" in object_info:
+    use_cfg_guider = used_cfg > 1.0 and "CFGGuider" in object_info and "CLIPTextEncode" in object_info
+    if use_cfg_guider:
         prompt_graph[H3_NODE_NEG_PROMPT] = {
             "class_type": "CLIPTextEncode",
             "inputs": {
@@ -2638,8 +2895,8 @@ def build_h3_i2v_graph(
         prompt_graph[H3_NODE_GUIDER] = {
             "class_type": "CFGGuider",
             "inputs": {
-                "model": [H3_NODE_UNET, 0],
-                "positive": [H3_NODE_I2V, 0],
+                "model": model_ref,
+                "positive": pass1_cond_ref,
                 "negative": [H3_NODE_NEG_PROMPT, 0],
                 "cfg": used_cfg,
             },
@@ -2648,8 +2905,8 @@ def build_h3_i2v_graph(
         prompt_graph[H3_NODE_GUIDER] = {
             "class_type": "BasicGuider",
             "inputs": {
-                "model": [H3_NODE_UNET, 0],
-                "conditioning": [H3_NODE_I2V, 0],
+                "model": model_ref,
+                "conditioning": pass1_cond_ref,
             },
         }
 
@@ -2664,7 +2921,7 @@ def build_h3_i2v_graph(
     prompt_graph[H3_NODE_SCHEDULER] = {
         "class_type": "BasicScheduler",
         "inputs": {
-            "model": [H3_NODE_UNET, 0],
+            "model": model_ref,
             "scheduler": used_scheduler,
             "steps": max(1, min(50, int(steps))),
             "denoise": 1.0,
@@ -2677,13 +2934,125 @@ def build_h3_i2v_graph(
             "guider": [H3_NODE_GUIDER, 0],
             "sampler": [H3_NODE_SAMPLER_SELECT, 0],
             "sigmas": [H3_NODE_SCHEDULER, 0],
-            "latent_image": [H3_NODE_I2V, 1],
+            "latent_image": pass1_latent_ref,
         },
     }
+
+    video_samples_ref: list[Any] = [H3_NODE_SAMPLER, 0]
+    if two_pass and used_upscaler is not None:
+        w2 = int(upscale_width or width)
+        h2 = int(upscale_height or height)
+        prompt_graph[H3_NODE_UPSCALER_LOAD] = {
+            "class_type": "LatentUpscaleModelLoader",
+            "inputs": {"model_name": used_upscaler},
+        }
+        prompt_graph[H3_NODE_UPSCALE] = {
+            "class_type": "MiniMaxH3LatentUpscaleWithModel",
+            "inputs": {
+                "model": [H3_NODE_UPSCALER_LOAD, 0],
+                "samples": [H3_NODE_SAMPLER, 0],
+                "width": w2,
+                "height": h2,
+            },
+        }
+
+        if is_ref2va:
+            # Branch from clean H3_NODE_I2V[0] (contains minimax_refs without Pass-1 keyframes)
+            pass2_cond_ref: list[Any] = [H3_NODE_I2V, 0]
+            if cond_mode == "ref2va_anchor":
+                if first_image_name:
+                    prompt_graph[H3_NODE_ADD_GUIDE_FIRST_P2] = {
+                        "class_type": "MiniMaxH3AddGuide",
+                        "inputs": {
+                            "positive": pass2_cond_ref,
+                            "vae": [H3_NODE_VIDEO_VAE, 0],
+                            "latent": [H3_NODE_UPSCALE, 0],
+                            "image": [H3_NODE_FIRST_FRAME, 0],
+                            "frame_idx": 0,
+                        },
+                    }
+                    pass2_cond_ref = [H3_NODE_ADD_GUIDE_FIRST_P2, 0]
+                if last_image_name:
+                    prompt_graph[H3_NODE_ADD_GUIDE_LAST_P2] = {
+                        "class_type": "MiniMaxH3AddGuide",
+                        "inputs": {
+                            "positive": pass2_cond_ref,
+                            "vae": [H3_NODE_VIDEO_VAE, 0],
+                            "latent": [H3_NODE_UPSCALE, 0],
+                            "image": [H3_NODE_LAST_FRAME, 0],
+                            "frame_idx": -1,
+                        },
+                    }
+                    pass2_cond_ref = [H3_NODE_ADD_GUIDE_LAST_P2, 0]
+        else:
+            p2_i2v_inputs: dict[str, Any] = {
+                "clip": [H3_NODE_CLIP, 0],
+                "vae": [H3_NODE_VIDEO_VAE, 0],
+                "prompt": full_prompt,
+                "width": w2,
+                "height": h2,
+                "length": int(length),
+            }
+            if first_image_name:
+                p2_i2v_inputs["first_frame"] = [H3_NODE_FIRST_FRAME, 0]
+            if last_image_name:
+                p2_i2v_inputs["last_frame"] = [H3_NODE_LAST_FRAME, 0]
+            prompt_graph[H3_NODE_I2V_P2] = {
+                "class_type": "MiniMaxH3ImageToVideo",
+                "inputs": p2_i2v_inputs,
+            }
+            pass2_cond_ref = [H3_NODE_I2V_P2, 0]
+
+        if use_cfg_guider:
+            prompt_graph[H3_NODE_GUIDER_P2] = {
+                "class_type": "CFGGuider",
+                "inputs": {
+                    "model": model_ref,
+                    "positive": pass2_cond_ref,
+                    "negative": [H3_NODE_NEG_PROMPT, 0],
+                    "cfg": used_cfg,
+                },
+            }
+        else:
+            prompt_graph[H3_NODE_GUIDER_P2] = {
+                "class_type": "BasicGuider",
+                "inputs": {
+                    "model": model_ref,
+                    "conditioning": pass2_cond_ref,
+                },
+            }
+
+        p2_sched = "simple" if "simple" in sched_opts else used_scheduler
+        p2_basic_denoise = _h3_sigma_to_basic_denoise(pass2_denoise, H3_SHIFT_VIDEO)
+        prompt_graph[H3_NODE_NOISE_P2] = {
+            "class_type": "RandomNoise",
+            "inputs": {"noise_seed": int(seed) + 1},
+        }
+        prompt_graph[H3_NODE_SCHEDULER_P2] = {
+            "class_type": "BasicScheduler",
+            "inputs": {
+                "model": model_ref,
+                "scheduler": p2_sched,
+                "steps": max(1, min(20, int(pass2_steps))),
+                "denoise": p2_basic_denoise,
+            },
+        }
+        prompt_graph[H3_NODE_SAMPLER_P2] = {
+            "class_type": "SamplerCustomAdvanced",
+            "inputs": {
+                "noise": [H3_NODE_NOISE_P2, 0],
+                "guider": [H3_NODE_GUIDER_P2, 0],
+                "sampler": [H3_NODE_SAMPLER_SELECT, 0],
+                "sigmas": [H3_NODE_SCHEDULER_P2, 0],
+                "latent_image": [H3_NODE_UPSCALE, 0],
+            },
+        }
+        video_samples_ref = [H3_NODE_SAMPLER_P2, 0]
+
     prompt_graph[H3_NODE_VAE_DECODE] = {
         "class_type": "VAEDecode",
         "inputs": {
-            "samples": [H3_NODE_SAMPLER, 0],
+            "samples": video_samples_ref,
             "vae": [H3_NODE_VIDEO_VAE, 0],
         },
     }
@@ -2694,6 +3063,7 @@ def build_h3_i2v_graph(
         "fps": float(H3_FPS),
     }
     if enable_audio:
+        # Always decode audio from Pass 1 so Pass-2 re-noising never degrades stereo audio.
         prompt_graph[H3_NODE_VAE_DECODE_AUDIO] = {
             "class_type": "VAEDecodeAudio",
             "inputs": {
@@ -4256,6 +4626,8 @@ def enhance_h3_prompt(
             "factually, and cinematically in English. "
             "Preserve the exact subject identity, realistic natural body proportions, skin texture, "
             "and lighting from the provided start frame (and transition smoothly to the end frame if provided). "
+            "Avoid large head rotations away from the camera, extreme facial distortions, or inventing new facial features; "
+            "keep facial identity strictly consistent with the start frame. "
             f"Tailor the pacing and motion beats to a {float(duration_s):.1f}-second clip. "
             "Specify concrete physical motion, micro-expressions, camera movement (e.g. subtle push-in, static, slow pan), "
             "and lighting consistency without buzzwords. "
@@ -4381,16 +4753,31 @@ def run_h3_i2v(
     seed_input: int | float,
     session_id: str | None,
     progress: gr.Progress = gr.Progress(),
+    ref_image: Image.Image | None = None,
+    cond_mode: str = H3_COND_MODE_AUTO,
+    two_pass: bool = True,
+    pass2_steps: int | float = H3_TURBO_PASS2_STEPS,
+    pass2_denoise: float = H3_DEFAULT_PASS2_DENOISE,
+    ref_image_size: str = "max",
 ) -> Iterator[tuple[str | None, str, str]]:
-    """Run a MiniMax H3 / 10Eros-Max ComfyUI job and return the generated H.264 MP4 video."""
+    """Run a 1-pass or 2-pass MiniMax H3 / 10Eros-Max ComfyUI job and return the generated H.264 MP4."""
     started = time.monotonic()
     cancel_event = _get_cancel_event(session_id)
     cancel_event.clear()
     audio_on = bool(enable_audio)
+    use_two_pass = bool(two_pass)
     progress_title = (
-        "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
-        if audio_on
-        else "MiniMax H3 · 10Eros-Max (Bild → Video, ohne Ton)"
+        "MiniMax H3 · 10Eros-Max (2-Pass HD + Ton)"
+        if (use_two_pass and audio_on)
+        else (
+            "MiniMax H3 · 10Eros-Max (2-Pass HD, ohne Ton)"
+            if use_two_pass
+            else (
+                "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
+                if audio_on
+                else "MiniMax H3 · 10Eros-Max (Bild → Video, ohne Ton)"
+            )
+        )
     )
 
     try:
@@ -4406,9 +4793,23 @@ def run_h3_i2v(
 
         rgb_first = start_image.convert("RGB")
         rgb_last = last_image.convert("RGB") if last_image is not None else None
-        width, height = compute_h3_dimensions(rgb_first, resolution_preset, aspect_preset)
+        rgb_ref = ref_image.convert("RGB") if ref_image is not None else None
+        norm_res = _normalize_h3_resolution(resolution_preset)
+        res_note = ""
+        if use_two_pass:
+            (width, height), (w2, h2) = compute_h3_two_pass_dimensions(
+                rgb_first, norm_res, aspect_preset
+            )
+        else:
+            width, height = compute_h3_dimensions(rgb_first, norm_res, aspect_preset)
+            w2, h2 = width, height
+            if norm_res == H3_RES_1080P:
+                res_note = " (1-Pass auf 720p-Pixelbudget begrenzt)"
         frame_count = h3_align_frame_count(duration_s, H3_FPS)
         used_steps = max(1, min(50, int(steps)))
+        used_p2_steps = max(1, min(20, int(pass2_steps))) if use_two_pass else 0
+        used_p2_denoise = max(0.05, min(0.80, float(pass2_denoise)))
+        used_ref_size = ref_image_size if ref_image_size in H3_REF_SIZE_CHOICES else "max"
         used_cfg = max(1.0, float(cfg))
         raw_seed = int(seed_input) if seed_input is not None else -1
         run_seed = random.randint(0, 2**53 - 1) if raw_seed < 0 else raw_seed
@@ -4416,19 +4817,33 @@ def run_h3_i2v(
         is_quality = variant == H3_VARIANT_QUALITY
         model_file = H3_MODEL_QUALITY if is_quality else H3_MODEL_TURBO
         variant_short = "Qualität (raw)" if is_quality else "Turbo (Hybrid)"
+        resolved_cond_mode = resolve_h3_cond_mode(
+            cond_mode, is_quality, rgb_ref is not None
+        )
+        cond_label_map = {
+            "i2v": "I2V",
+            "ref2va_anchor": "Ref2VA+Anker",
+            "ref2va_pure": "Ref2VA",
+        }
+        cond_label = cond_label_map.get(resolved_cond_mode, resolved_cond_mode)
         audio_label = "Ton: An" if audio_on else "Ton: Aus"
+        pass_label = (
+            f"2-Pass: {width}×{height} → {w2}×{h2} (P2: {used_p2_steps} Steps, σ={used_p2_denoise:.2f})"
+            if use_two_pass
+            else f"{width}×{height}{res_note}"
+        )
 
         running_status = (
-            f"Läuft (MiniMax H3 | {variant_short} | {audio_label}): {model_file} | {width}×{height} | "
+            f"Läuft (MiniMax H3 | {variant_short} | {cond_label} | {audio_label}): {model_file} | {pass_label} | "
             f"{frame_count} Frames (~{frame_count / H3_FPS:.1f}s @ {H3_FPS} FPS) | "
-            f"{used_steps} Steps | {sampler}/{scheduler} | CFG {used_cfg:.1f} | Seed: {run_seed}..."
+            f"P1: {used_steps} Steps | {sampler}/{scheduler} | CFG {used_cfg:.1f} | Seed: {run_seed}..."
         )
         progress(0.02, desc="Bereite MiniMax H3 Backend vor...")
         yield (
             gr.update(),
             render_progress_html(
                 progress_title,
-                detail=f"Bereite MiniMax H3 vor ({width}×{height}, {frame_count} Frames, {used_steps} Steps, {audio_label})...",
+                detail=f"Bereite MiniMax H3 vor ({pass_label}, {cond_label}, {frame_count} Frames, {audio_label})...",
                 percent=2.0,
                 elapsed_s=time.monotonic() - started,
                 state="running",
@@ -4447,6 +4862,11 @@ def run_h3_i2v(
             if rgb_last is not None
             else None
         )
+        ref_image_name = (
+            upload_pil_image_to_comfyui(rgb_ref, f"h3_ref_{run_tag}.png")
+            if rgb_ref is not None
+            else None
+        )
         object_info = fetch_object_info()
 
         prompt_graph = build_h3_i2v_graph(
@@ -4454,6 +4874,7 @@ def run_h3_i2v(
             model_file=model_file,
             first_image_name=first_image_name,
             last_image_name=last_image_name,
+            ref_image_name=ref_image_name,
             prompt=prompt_clean,
             audio_prompt=audio_prompt or "",
             negative_prompt=negative_prompt or "",
@@ -4467,6 +4888,13 @@ def run_h3_i2v(
             seed=run_seed,
             enable_audio=audio_on,
             filename_prefix=f"video/H3_10Eros_{run_tag}",
+            cond_mode=resolved_cond_mode,
+            ref_image_size=used_ref_size,
+            two_pass=use_two_pass,
+            upscale_width=w2 if use_two_pass else None,
+            upscale_height=h2 if use_two_pass else None,
+            pass2_steps=used_p2_steps,
+            pass2_denoise=used_p2_denoise,
         )
 
         client_id = str(uuid.uuid4())
@@ -4503,13 +4931,22 @@ def run_h3_i2v(
                 H3_NODE_SAVE_VIDEO,
             )
         )
+        step_offsets = (
+            {
+                H3_NODE_SAMPLER: (0, used_steps),
+                H3_NODE_SAMPLER_P2: (used_steps, used_p2_steps),
+            }
+            if use_two_pass
+            else {H3_NODE_SAMPLER: (0, used_steps)}
+        )
+        total_steps = used_steps + used_p2_steps
 
         for ev_type, payload in iter_comfyui_job(
             prompt_graph=prompt_graph,
             client_id=client_id,
             node_labels=_H3_NODE_LABELS,
-            step_node_offsets={H3_NODE_SAMPLER: (0, used_steps)},
-            total_steps_hint=used_steps,
+            step_node_offsets=step_offsets,
+            total_steps_hint=total_steps,
             post_sampling_nodes=post_nodes,
             decode_buffer_s=10.0,
             cancel_event=cancel_event,
@@ -4560,15 +4997,16 @@ def run_h3_i2v(
         elapsed = time.monotonic() - started
         progress(1.0, desc="Video fertig")
         status_msg = (
-            f"OK (MiniMax H3 · 10Eros-Max) | Modus: {variant_short} | {audio_label} | Modell: {model_file} | "
-            f"{width}×{height} | {frame_count} Frames ({H3_FPS} FPS) | "
-            f"Steps: {used_steps} | {sampler}/{scheduler} | CFG: {used_cfg:.1f} | "
+            f"OK (MiniMax H3 · 10Eros-Max) | Modus: {variant_short} | {cond_label} | {audio_label} | Modell: {model_file} | "
+            f"{pass_label} | {frame_count} Frames ({H3_FPS} FPS) | "
+            f"P1: {used_steps} Steps | {sampler}/{scheduler} | CFG: {used_cfg:.1f} | "
             f"Seed: {run_seed} | Dauer: {elapsed:.1f}s | Prompt-ID: {prompt_id}"
         )
+        done_res = f"{width}×{height} → {w2}×{h2}" if use_two_pass else f"{width}×{height}"
         done_detail = (
-            f"Video + Ton erstellt ({width}×{height}, {frame_count} Frames @ {H3_FPS} FPS)"
+            f"Video + Ton erstellt ({done_res}, {cond_label}, {frame_count} Frames @ {H3_FPS} FPS)"
             if audio_on
-            else f"Video (ohne Ton) erstellt ({width}×{height}, {frame_count} Frames @ {H3_FPS} FPS)"
+            else f"Video (ohne Ton) erstellt ({done_res}, {cond_label}, {frame_count} Frames @ {H3_FPS} FPS)"
         )
         done_html = render_progress_html(
             progress_title,
@@ -5025,10 +5463,15 @@ class SingleSessionStore:
                 "qwen_cache_dtype": "default",
                 "h3_variant": H3_VARIANT_TURBO,
                 "h3_audio_enabled": True,
+                "h3_two_pass": True,
+                "h3_cond_mode": H3_COND_MODE_AUTO,
+                "h3_pass2_steps": H3_TURBO_PASS2_STEPS,
+                "h3_pass2_denoise": H3_DEFAULT_PASS2_DENOISE,
+                "h3_ref_image_size": "max",
                 "h3_prompt": "",
                 "h3_audio_prompt": "",
                 "h3_duration": 5.0,
-                "h3_resolution": H3_RES_480P,
+                "h3_resolution": H3_RES_720P,
                 "h3_aspect": H3_ASPECT_AUTO,
                 "h3_seed": -1,
                 "h3_steps": H3_TURBO_STEPS,
@@ -5048,6 +5491,7 @@ class SingleSessionStore:
                 "qwen_mask_painted_path": None,
                 "h3_image_path": None,
                 "h3_last_image_path": None,
+                "h3_ref_image_path": None,
             },
             "outputs": {
                 "latest_qwen_image_path": None,
@@ -5115,8 +5559,16 @@ class SingleSessionStore:
         if norm_h3_variant != s["h3_variant"]:
             s["h3_variant"] = norm_h3_variant
             dirty = True
-        if s["h3_resolution"] not in H3_RES_CHOICES:
-            s["h3_resolution"] = H3_RES_480P
+        norm_h3_res = _normalize_h3_resolution(s["h3_resolution"])
+        if norm_h3_res != s["h3_resolution"]:
+            s["h3_resolution"] = norm_h3_res
+            dirty = True
+        norm_h3_cond = _normalize_h3_cond_mode(s["h3_cond_mode"])
+        if norm_h3_cond != s["h3_cond_mode"]:
+            s["h3_cond_mode"] = norm_h3_cond
+            dirty = True
+        if s["h3_ref_image_size"] not in H3_REF_SIZE_CHOICES:
+            s["h3_ref_image_size"] = "max"
             dirty = True
         if s["h3_aspect"] not in H3_ASPECT_CHOICES:
             s["h3_aspect"] = H3_ASPECT_AUTO
@@ -5132,6 +5584,7 @@ class SingleSessionStore:
         s["qwen_realism"] = bool(s["qwen_realism"])
         s["qwen_turbo"] = bool(s["qwen_turbo"])
         s["h3_audio_enabled"] = bool(s["h3_audio_enabled"])
+        s["h3_two_pass"] = bool(s["h3_two_pass"])
         s["viewer_autorefresh"] = bool(s["viewer_autorefresh"])
 
         raw_inputs = raw.get("inputs")
@@ -5143,6 +5596,7 @@ class SingleSessionStore:
                 "qwen_mask_painted_path",
                 "h3_image_path",
                 "h3_last_image_path",
+                "h3_ref_image_path",
             ):
                 val = raw_inputs.get(key)
                 if val and isinstance(val, str) and Path(val).is_file():
@@ -5248,6 +5702,12 @@ class SingleSessionStore:
                     continue
                 if key == "h3_variant":
                     value = _normalize_h3_variant(value)
+                elif key == "h3_resolution":
+                    value = _normalize_h3_resolution(value)
+                elif key == "h3_cond_mode":
+                    value = _normalize_h3_cond_mode(value)
+                elif key == "h3_ref_image_size":
+                    value = value if value in H3_REF_SIZE_CHOICES else "max"
                 elif key == "qwen_resolution":
                     try:
                         value = int(value) if value is not None else QWEN_DEFAULT_RESOLUTION
@@ -5259,7 +5719,13 @@ class SingleSessionStore:
                             value = int(value)
                         except (TypeError, ValueError):
                             value = 50
-                elif key in ("qwen_realism", "qwen_turbo", "h3_audio_enabled", "viewer_autorefresh"):
+                elif key in (
+                    "qwen_realism",
+                    "qwen_turbo",
+                    "h3_audio_enabled",
+                    "h3_two_pass",
+                    "viewer_autorefresh",
+                ):
                     value = bool(value)
                 if settings[key] != value:
                     settings[key] = value
@@ -5897,14 +6363,31 @@ class SingleSessionJobManager:
         sampler: str,
         scheduler: str,
         seed_input: int | float,
+        ref_image: Any = None,
+        cond_mode: str = H3_COND_MODE_AUTO,
+        two_pass: bool = True,
+        pass2_steps: int | float = H3_TURBO_PASS2_STEPS,
+        pass2_denoise: float = H3_DEFAULT_PASS2_DENOISE,
+        ref_image_size: str = "max",
     ) -> tuple[str, str]:
         """Start MiniMax H3 video generation in a background thread."""
         norm_variant = _normalize_h3_variant(variant)
+        norm_res = _normalize_h3_resolution(resolution_preset)
+        norm_cond = _normalize_h3_cond_mode(cond_mode)
         audio_on = bool(enable_audio)
+        use_two_pass = bool(two_pass)
         label = (
-            "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
-            if audio_on
-            else "MiniMax H3 · 10Eros-Max (Bild → Video, ohne Ton)"
+            "MiniMax H3 · 10Eros-Max (2-Pass HD + Ton)"
+            if (use_two_pass and audio_on)
+            else (
+                "MiniMax H3 · 10Eros-Max (2-Pass HD, ohne Ton)"
+                if use_two_pass
+                else (
+                    "MiniMax H3 · 10Eros-Max (Bild → Video + Ton)"
+                    if audio_on
+                    else "MiniMax H3 · 10Eros-Max (Bild → Video, ohne Ton)"
+                )
+            )
         )
         job_id = self._begin_job(label, "Starte Videogenerierung...")
         if job_id is None:
@@ -5916,8 +6399,13 @@ class SingleSessionJobManager:
             h3_neg_prompt=negative_prompt or "",
             h3_variant=norm_variant,
             h3_audio_enabled=audio_on,
+            h3_two_pass=use_two_pass,
+            h3_cond_mode=norm_cond,
+            h3_pass2_steps=pass2_steps,
+            h3_pass2_denoise=pass2_denoise,
+            h3_ref_image_size=ref_image_size,
             h3_duration=duration_s,
-            h3_resolution=resolution_preset,
+            h3_resolution=norm_res,
             h3_aspect=aspect_preset,
             h3_steps=steps,
             h3_cfg=cfg,
@@ -5928,6 +6416,7 @@ class SingleSessionJobManager:
 
         first_copy = _pil_from_any(start_image)
         last_copy = _pil_from_any(last_image)
+        ref_copy = _pil_from_any(ref_image)
 
         def _worker() -> None:
             err: Exception | None = None
@@ -5941,7 +6430,7 @@ class SingleSessionJobManager:
                     variant=norm_variant,
                     enable_audio=audio_on,
                     duration_s=duration_s,
-                    resolution_preset=resolution_preset,
+                    resolution_preset=norm_res,
                     aspect_preset=aspect_preset,
                     steps=steps,
                     cfg=cfg,
@@ -5950,6 +6439,12 @@ class SingleSessionJobManager:
                     seed_input=seed_input,
                     session_id=self.SESSION_KEY,
                     progress=_noop_progress,
+                    ref_image=ref_copy,
+                    cond_mode=norm_cond,
+                    two_pass=use_two_pass,
+                    pass2_steps=pass2_steps,
+                    pass2_denoise=pass2_denoise,
+                    ref_image_size=ref_image_size,
                 )
                 for video_path, p_html, s_msg in gen:
                     media_changed = False
@@ -6154,20 +6649,29 @@ def _toggle_qwen_turbo_and_persist(turbo_enabled: bool) -> tuple[Any, ...]:
     return res
 
 
-def _on_h3_variant_input_and_persist(variant: str) -> tuple[Any, Any, Any, str]:
+def _on_h3_variant_input_and_persist(variant: str) -> tuple[Any, Any, Any, Any, str]:
     """Switch MiniMax H3 Turbo/Quality settings and persist them."""
     norm = _normalize_h3_variant(variant)
     if norm == H3_VARIANT_QUALITY:
         steps, sampler, scheduler = H3_QUALITY_STEPS, H3_QUALITY_SAMPLER, H3_QUALITY_SCHEDULER
-        status = "MiniMax H3 Modus: Qualität (ohne Turbo, 20 Steps, res_multistep/simple)"
+        p2_steps = H3_QUALITY_PASS2_STEPS
+        status = (
+            f"MiniMax H3 Modus: Qualität (raw_v1.0_ref2va, {steps} Steps, {sampler}/{scheduler}, "
+            f"Pass-2: {p2_steps} Steps)"
+        )
     else:
         steps, sampler, scheduler = H3_TURBO_STEPS, H3_TURBO_SAMPLER, H3_TURBO_SCHEDULER
-        status = "MiniMax H3 Modus: Turbo (8 Steps, euler/simple)"
+        p2_steps = H3_TURBO_PASS2_STEPS
+        status = (
+            f"MiniMax H3 Modus: Turbo ({steps} Steps, {sampler}/{scheduler}, "
+            f"Pass-2: {p2_steps} Steps)"
+        )
     _SESSION_STORE.update_settings(
         h3_variant=norm,
         h3_steps=steps,
         h3_sampler=sampler,
         h3_scheduler=scheduler,
+        h3_pass2_steps=p2_steps,
     )
     if not _JOB_MANAGER.is_running():
         _JOB_MANAGER.set_status(status, persist=True)
@@ -6175,6 +6679,7 @@ def _on_h3_variant_input_and_persist(variant: str) -> tuple[Any, Any, Any, str]:
         gr.update(value=steps),
         gr.update(value=sampler),
         gr.update(value=scheduler),
+        gr.update(value=p2_steps),
         status,
     )
 
@@ -6257,7 +6762,7 @@ def _on_viewer_load_refresh(
 def _build_studio_load_tuple(
     snap: dict[str, Any], live: dict[str, Any]
 ) -> tuple[Any, ...]:
-    """Assemble the complete 67-item UI restore tuple for demo.load and session reset."""
+    """Assemble the complete 73-item UI restore tuple for demo.load and session reset."""
     s = snap["settings"]
     inp = snap["inputs"]
     out = snap["outputs"]
@@ -6351,6 +6856,12 @@ def _build_studio_load_tuple(
         gr.update(value=s["h3_scheduler"]),
         gr.update(value=s["h3_cfg"]),
         gr.update(value=s["h3_neg_prompt"]),
+        gr.update(value=bool(s["h3_two_pass"])),
+        gr.update(value=s["h3_cond_mode"]),
+        gr.update(value=inp.get("h3_ref_image_path")),
+        gr.update(value=s["h3_pass2_steps"]),
+        gr.update(value=s["h3_pass2_denoise"]),
+        gr.update(value=s["h3_ref_image_size"]),
         gr.update(value=s["viewer_filter"]),
         gr.update(value=s["viewer_limit"]),
         gr.update(value=bool(s["viewer_autorefresh"])),
@@ -6885,23 +7396,44 @@ def build_ui() -> gr.Blocks:
                                 value=init_s["h3_variant"],
                                 label="MiniMax H3 / 10Eros-Max Modus",
                             )
-                            h3_audio_enabled_in = gr.Checkbox(
-                                label="🔊 Nativen H3-Ton (Audio) generieren",
-                                value=init_audio_on,
+                            with gr.Row():
+                                h3_audio_enabled_in = gr.Checkbox(
+                                    label="🔊 Nativen H3-Ton (Audio) generieren",
+                                    value=init_audio_on,
+                                )
+                                h3_two_pass_in = gr.Checkbox(
+                                    label="✨ 2-Pass 3D-Latent-Upscaler (schärfere Gesichter)",
+                                    value=bool(init_s["h3_two_pass"]),
+                                )
+                            h3_cond_mode_in = gr.Dropdown(
+                                label="Conditioning / Identitäts-Anker",
+                                choices=H3_COND_MODE_CHOICES,
+                                value=init_s["h3_cond_mode"],
                             )
                             gr.Markdown(
-                                "### ① Start- & Endbild",
+                                "### ① Startbild, Gesichts-Referenz & Endbild",
                                 elem_classes=["studio-section-title"],
                             )
                             h3_image_in = gr.Image(
-                                label="Startbild (First Frame)",
+                                label="Startbild (First Frame / <Picture 1>)",
                                 type="pil",
                                 image_mode="RGB",
                                 sources=("upload", "clipboard"),
                                 height=280,
                                 elem_classes=["studio-media-in"],
                             )
-                            with gr.Accordion("Endbild (optional, First-Last-Frame)", open=False):
+                            with gr.Accordion(
+                                "Endbild & Gesichts-Referenz (optional, Identitäts-Anker)",
+                                open=False,
+                            ):
+                                h3_ref_image_in = gr.Image(
+                                    label="Gesichts-Referenz / Close-up (<Picture 2>, optional)",
+                                    type="pil",
+                                    image_mode="RGB",
+                                    sources=("upload", "clipboard"),
+                                    height=240,
+                                    elem_classes=["studio-media-in"],
+                                )
                                 h3_last_image_in = gr.Image(
                                     label="Endbild (Last Frame, optional)",
                                     type="pil",
@@ -6995,6 +7527,26 @@ def build_ui() -> gr.Blocks:
                                     lines=2,
                                     value=init_s["h3_neg_prompt"],
                                 )
+                                with gr.Row():
+                                    h3_pass2_steps_in = gr.Slider(
+                                        label="Pass-2 Steps (3D-Upscale-Refinement)",
+                                        minimum=2,
+                                        maximum=12,
+                                        step=1,
+                                        value=init_s["h3_pass2_steps"],
+                                    )
+                                    h3_pass2_denoise_in = gr.Slider(
+                                        label="Pass-2 Ziel-Sigma (Denoise, shift=12 kompensiert)",
+                                        minimum=0.15,
+                                        maximum=0.60,
+                                        step=0.05,
+                                        value=init_s["h3_pass2_denoise"],
+                                    )
+                                    h3_ref_image_size_in = gr.Dropdown(
+                                        label="Ref2VA Referenz-Skalierung",
+                                        choices=H3_REF_SIZE_CHOICES,
+                                        value=init_s["h3_ref_image_size"],
+                                    )
                             gr.Markdown(
                                 "### ④ Generieren",
                                 elem_classes=["studio-section-title"],
@@ -7189,6 +7741,11 @@ def build_ui() -> gr.Blocks:
         _bind_scalar_setting(h3_scheduler_in, "h3_scheduler")
         _bind_scalar_setting(h3_cfg_in, "h3_cfg")
         _bind_scalar_setting(h3_neg_prompt_in, "h3_neg_prompt", use_blur=True)
+        _bind_scalar_setting(h3_two_pass_in, "h3_two_pass")
+        _bind_scalar_setting(h3_cond_mode_in, "h3_cond_mode")
+        _bind_scalar_setting(h3_pass2_steps_in, "h3_pass2_steps")
+        _bind_scalar_setting(h3_pass2_denoise_in, "h3_pass2_denoise")
+        _bind_scalar_setting(h3_ref_image_size_in, "h3_ref_image_size")
         _bind_scalar_setting(viewer_filter_in, "viewer_filter", use_blur=True)
 
         # --- Image & Bulk input persistence (never .change!) ---
@@ -7276,6 +7833,20 @@ def build_ui() -> gr.Blocks:
             queue=False,
             show_progress="hidden",
         )
+        h3_ref_image_in.input(
+            fn=lambda img: _SESSION_STORE.save_input_image("h3_ref_image", img),
+            inputs=[h3_ref_image_in],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
+        h3_ref_image_in.clear(
+            fn=lambda: _SESSION_STORE.save_input_image("h3_ref_image", None),
+            inputs=[],
+            outputs=[],
+            queue=False,
+            show_progress="hidden",
+        )
         qwen_bulk_images_in.upload(
             fn=_on_bulk_upload,
             inputs=[qwen_bulk_images_in],
@@ -7343,7 +7914,13 @@ def build_ui() -> gr.Blocks:
         h3_variant_in.input(
             fn=_on_h3_variant_input_and_persist,
             inputs=[h3_variant_in],
-            outputs=[h3_steps_in, h3_sampler_in, h3_scheduler_in, status_out],
+            outputs=[
+                h3_steps_in,
+                h3_sampler_in,
+                h3_scheduler_in,
+                h3_pass2_steps_in,
+                status_out,
+            ],
             queue=False,
         )
         h3_audio_enabled_in.input(
@@ -7597,6 +8174,12 @@ def build_ui() -> gr.Blocks:
                 h3_sampler_in,
                 h3_scheduler_in,
                 h3_seed_in,
+                h3_ref_image_in,
+                h3_cond_mode_in,
+                h3_two_pass_in,
+                h3_pass2_steps_in,
+                h3_pass2_denoise_in,
+                h3_ref_image_size_in,
             ],
             outputs=[progress_html_out, status_out, client_sync_state],
             queue=False,
@@ -7692,6 +8275,12 @@ def build_ui() -> gr.Blocks:
             h3_scheduler_in,
             h3_cfg_in,
             h3_neg_prompt_in,
+            h3_two_pass_in,
+            h3_cond_mode_in,
+            h3_ref_image_in,
+            h3_pass2_steps_in,
+            h3_pass2_denoise_in,
+            h3_ref_image_size_in,
             viewer_filter_in,
             viewer_limit_in,
             viewer_autorefresh_in,

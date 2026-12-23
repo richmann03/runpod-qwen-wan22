@@ -21,6 +21,7 @@ KNOWN_SIZES: dict[str, int] = {
     "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors": 26363476151,
     "minimax_h3_video_vae_fp16.safetensors": 5207808496,
     "minimax_h3_audio_vae_fp32.safetensors": 605254808,
+    "minimax_h3_latent_upscaler_3d_v1_bf16.safetensors": 690592992,
 }
 
 HF_ASSETS_QWEN: list[tuple[str, str, str, str]] = [
@@ -88,6 +89,12 @@ HF_ASSETS_H3: list[tuple[str, str, str, str]] = [
         "Comfy-Org/MiniMax-H3",
         "minimax_h3_audio_vae_fp32.safetensors",
         "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "",
+    ),
+    (
+        "Comfy-Org/MiniMax-H3",
+        "minimax_h3_latent_upscaler_3d_v1_bf16.safetensors",
+        "latent_upscale_models/minimax_h3_latent_upscaler_3d_v1_bf16.safetensors",
         "",
     ),
 ]
@@ -220,6 +227,7 @@ def main() -> int:
         "text_encoders",
         "vae",
         "loras",
+        "latent_upscale_models",
     ):
         (MODELS_DIR / sub).mkdir(parents=True, exist_ok=True)
     DL_TMP_DIR.mkdir(parents=True, exist_ok=True)

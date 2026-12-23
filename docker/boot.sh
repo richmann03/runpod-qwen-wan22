@@ -27,6 +27,7 @@ mkdir -p \
   "${WORKSPACE_DIR}/ComfyUI/models/text_encoders" \
   "${WORKSPACE_DIR}/ComfyUI/models/vae" \
   "${WORKSPACE_DIR}/ComfyUI/models/loras" \
+  "${WORKSPACE_DIR}/ComfyUI/models/latent_upscale_models" \
   "${WORKSPACE_DIR}/ComfyUI/models/LLM" \
   "${WORKSPACE_DIR}/ComfyUI/models/sam2" \
   "${WORKSPACE_DIR}/output" \

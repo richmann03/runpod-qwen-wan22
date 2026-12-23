@@ -550,11 +550,14 @@ class StaticHygieneTests(unittest.TestCase):
             "qwen_unet_in",
             "qwen_mode_in",
             "h3_audio_enabled_in",
+            "h3_two_pass_in",
+            "h3_cond_mode_in",
             "qwen_image_in",
             "qwen_ref_image_in",
             "qwen_mask_override_in",
             "h3_image_in",
             "h3_last_image_in",
+            "h3_ref_image_in",
             "viewer_limit_in",
             "viewer_autorefresh_in",
         }
@@ -579,6 +582,7 @@ class StaticHygieneTests(unittest.TestCase):
         raw = BOOT_SH_PATH.read_bytes()
         self.assertNotIn(b"\r", raw, "docker/boot.sh contains CRLF line endings!")
         self.assertIn(b"UI_STATE_DIR", raw)
+        self.assertIn(b"latent_upscale_models", raw)
 
 
 class H3TextEncoderSelectionTests(unittest.TestCase):
@@ -731,6 +735,422 @@ class H3TextEncoderSelectionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             self._build_graph(["qwen3vl_8b_int8_convrot.safetensors"])
         self.assertIn(APP.H3_DEFAULT_TEXT_ENCODER, str(ctx.exception))
+
+
+class H3TwoPassAndRef2VATests(unittest.TestCase):
+    def _load_download_models(self):
+        dl_path = REPO_ROOT / "docker" / "download_models.py"
+        spec = importlib.util.spec_from_file_location("download_models_h3_2p", dl_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def _mock_full_h3_object_info(
+        self, upscaler_opts: list[str] | None = None
+    ) -> dict:
+        if upscaler_opts is None:
+            upscaler_opts = [APP.H3_DEFAULT_LATENT_UPSCALER]
+        return {
+            "UNETLoader": {
+                "input": {
+                    "required": {
+                        "unet_name": [[APP.H3_MODEL_TURBO, APP.H3_MODEL_QUALITY]],
+                        "weight_dtype": [["default"]],
+                    }
+                }
+            },
+            "CLIPLoader": {
+                "input": {
+                    "required": {
+                        "clip_name": [[APP.H3_DEFAULT_TEXT_ENCODER]],
+                        "type": [["qwen_image", "minimax"]],
+                        "device": [["default"]],
+                    }
+                }
+            },
+            "VAELoader": {
+                "input": {
+                    "required": {
+                        "vae_name": [[APP.H3_DEFAULT_VIDEO_VAE, APP.H3_DEFAULT_AUDIO_VAE]],
+                    }
+                }
+            },
+            "LoadImage": {
+                "input": {
+                    "required": {
+                        "image": [["first.png", "last.png", "face.png"]],
+                    }
+                }
+            },
+            "MiniMaxH3SigmaShift": {
+                "input": {
+                    "required": {
+                        "model": ["MODEL"],
+                        "shift_video": ["FLOAT"],
+                        "shift_audio": ["FLOAT"],
+                    }
+                }
+            },
+            "MiniMaxH3ImageToVideo": {
+                "input": {
+                    "required": {
+                        "clip": ["CLIP"],
+                        "vae": ["VAE"],
+                        "prompt": ["STRING"],
+                        "width": ["INT"],
+                        "height": ["INT"],
+                        "length": ["INT"],
+                    },
+                    "optional": {
+                        "first_frame": ["IMAGE"],
+                        "last_frame": ["IMAGE"],
+                    },
+                }
+            },
+            "MiniMaxH3ReferenceToVideo": {
+                "input": {
+                    "required": {
+                        "clip": ["CLIP"],
+                        "prompt": ["STRING"],
+                        "width": ["INT"],
+                        "height": ["INT"],
+                        "length": ["INT"],
+                        "ref_image_size": [["match", "max"]],
+                    },
+                    "optional": {
+                        "vae": ["VAE"],
+                        "audio_vae": ["VAE"],
+                        "ref_images": [
+                            "COMFY_AUTOGROW_V3",
+                            {
+                                "template": {
+                                    "input": {"required": {"ref_image": ["IMAGE"]}},
+                                    "prefix": "ref_image_",
+                                    "min": 0,
+                                    "max": 9,
+                                }
+                            },
+                        ],
+                    },
+                }
+            },
+            "MiniMaxH3AddGuide": {
+                "input": {
+                    "required": {
+                        "positive": ["CONDITIONING"],
+                        "latent": ["LATENT"],
+                        "frame_idx": ["INT"],
+                    },
+                    "optional": {
+                        "vae": ["VAE"],
+                        "audio_vae": ["VAE"],
+                        "image": ["IMAGE"],
+                        "audio": ["AUDIO"],
+                    },
+                }
+            },
+            "LatentUpscaleModelLoader": {
+                "input": {
+                    "required": {
+                        "model_name": [upscaler_opts],
+                    }
+                }
+            },
+            "MiniMaxH3LatentUpscaleWithModel": {
+                "input": {
+                    "required": {
+                        "model": ["LATENT_UPSCALE_MODEL"],
+                        "samples": ["LATENT"],
+                        "width": ["INT"],
+                        "height": ["INT"],
+                    }
+                }
+            },
+            "CLIPTextEncode": {
+                "input": {
+                    "required": {
+                        "clip": ["CLIP"],
+                        "text": ["STRING"],
+                    }
+                }
+            },
+            "CFGGuider": {
+                "input": {
+                    "required": {
+                        "model": ["MODEL"],
+                        "positive": ["CONDITIONING"],
+                        "negative": ["CONDITIONING"],
+                        "cfg": ["FLOAT"],
+                    }
+                }
+            },
+            "BasicGuider": {
+                "input": {
+                    "required": {
+                        "model": ["MODEL"],
+                        "conditioning": ["CONDITIONING"],
+                    }
+                }
+            },
+            "RandomNoise": {"input": {"required": {"noise_seed": ["INT"]}}},
+            "KSamplerSelect": {
+                "input": {"required": {"sampler_name": [["euler", "res_multistep", "lcm"]]}}
+            },
+            "BasicScheduler": {
+                "input": {
+                    "required": {
+                        "model": ["MODEL"],
+                        "scheduler": [["simple", "sgm_uniform", "beta"]],
+                        "steps": ["INT"],
+                        "denoise": ["FLOAT"],
+                    }
+                }
+            },
+            "SamplerCustomAdvanced": {
+                "input": {
+                    "required": {
+                        "noise": ["NOISE"],
+                        "guider": ["GUIDER"],
+                        "sampler": ["SAMPLER"],
+                        "sigmas": ["SIGMAS"],
+                        "latent_image": ["LATENT"],
+                    }
+                }
+            },
+            "VAEDecode": {"input": {"required": {"samples": ["LATENT"], "vae": ["VAE"]}}},
+            "VAEDecodeAudio": {"input": {"required": {"samples": ["LATENT"], "vae": ["VAE"]}}},
+            "CreateVideo": {
+                "input": {
+                    "required": {"images": ["IMAGE"], "fps": ["FLOAT"]},
+                    "optional": {"audio": ["AUDIO"]},
+                }
+            },
+            "SaveVideo": {
+                "input": {
+                    "required": {
+                        "video": ["VIDEO"],
+                        "filename_prefix": ["STRING"],
+                        "format": [["mp4", "auto"]],
+                        "codec": [["h264", "auto"]],
+                    }
+                }
+            },
+        }
+
+    def test_download_models_includes_latent_upscaler(self) -> None:
+        dl = self._load_download_models()
+        fname = "minimax_h3_latent_upscaler_3d_v1_bf16.safetensors"
+        expected = (
+            "Comfy-Org/MiniMax-H3",
+            fname,
+            f"latent_upscale_models/{fname}",
+            "",
+        )
+        self.assertEqual(dl.KNOWN_SIZES.get(fname), 690592992)
+        self.assertIn(expected, dl.HF_ASSETS_H3)
+        self.assertEqual(APP.H3_DEFAULT_LATENT_UPSCALER, fname)
+
+    def test_compute_two_pass_dimensions_grid_and_ratios(self) -> None:
+        img = _make_rgb(size=(1280, 720))
+        for res in (APP.H3_RES_480P, APP.H3_RES_720P, APP.H3_RES_1080P):
+            for aspect in (
+                APP.H3_ASPECT_AUTO,
+                APP.H3_ASPECT_16_9,
+                APP.H3_ASPECT_9_16,
+                APP.H3_ASPECT_1_1,
+            ):
+                (w1, h1), (w2, h2) = APP.compute_h3_two_pass_dimensions(img, res, aspect)
+                self.assertNotEqual((w1, h1), (w2, h2))
+                for val in (w1, h1, w2, h2):
+                    self.assertEqual(val % 32, 0)
+                    self.assertGreaterEqual(val, 256)
+                self.assertGreater(w2 * h2, w1 * h1)
+                if res == APP.H3_RES_1080P:
+                    self.assertLessEqual(w2 * h2, APP.H3_MAX_PIXELS_2PASS + 1)
+                else:
+                    self.assertLessEqual(w2 * h2, APP.H3_MAX_PIXELS + 1)
+
+    def test_sigma_inversion_matches_shift_12(self) -> None:
+        for target in (0.15, 0.25, 0.30, 0.45, 0.60):
+            d = APP._h3_sigma_to_basic_denoise(target, 12.0)
+            reconstructed = (12.0 * d) / (1.0 + (12.0 - 1.0) * d)
+            self.assertAlmostEqual(reconstructed, target, places=4)
+            self.assertGreater(d, 0.0)
+            self.assertLess(d, target)
+
+    def test_resolve_cond_mode_auto_and_explicit(self) -> None:
+        self.assertEqual(APP.resolve_h3_cond_mode(APP.H3_COND_MODE_AUTO, False, False), "i2v")
+        self.assertEqual(
+            APP.resolve_h3_cond_mode(APP.H3_COND_MODE_AUTO, True, False), "ref2va_anchor"
+        )
+        self.assertEqual(
+            APP.resolve_h3_cond_mode(APP.H3_COND_MODE_AUTO, False, True), "ref2va_anchor"
+        )
+        self.assertEqual(APP.resolve_h3_cond_mode(APP.H3_COND_MODE_I2V, True, True), "i2v")
+        self.assertEqual(
+            APP.resolve_h3_cond_mode(APP.H3_COND_MODE_REF2VA_PURE, False, False),
+            "ref2va_pure",
+        )
+
+    def test_two_pass_i2v_graph_wires_shift_upscaler_and_audio_from_pass1(self) -> None:
+        graph = APP.build_h3_i2v_graph(
+            object_info=self._mock_full_h3_object_info(),
+            model_file=APP.H3_MODEL_TURBO,
+            first_image_name="first.png",
+            last_image_name="last.png",
+            prompt="gentle camera push-in",
+            width=864,
+            height=480,
+            length=124,
+            steps=8,
+            cfg=1.0,
+            sampler="euler",
+            scheduler="simple",
+            seed=100,
+            enable_audio=True,
+            cond_mode="i2v",
+            two_pass=True,
+            upscale_width=1280,
+            upscale_height=736,
+            pass2_steps=4,
+            pass2_denoise=0.30,
+        )
+        self.assertEqual(graph[APP.H3_NODE_SHIFT]["class_type"], "MiniMaxH3SigmaShift")
+        self.assertEqual(graph[APP.H3_NODE_SHIFT]["inputs"]["shift_video"], 12.0)
+        self.assertEqual(graph[APP.H3_NODE_SHIFT]["inputs"]["shift_audio"], 3.0)
+        self.assertEqual(graph[APP.H3_NODE_GUIDER]["inputs"]["model"], [APP.H3_NODE_SHIFT, 0])
+        self.assertEqual(
+            graph[APP.H3_NODE_UPSCALER_LOAD]["class_type"], "LatentUpscaleModelLoader"
+        )
+        self.assertEqual(
+            graph[APP.H3_NODE_UPSCALER_LOAD]["inputs"]["model_name"],
+            APP.H3_DEFAULT_LATENT_UPSCALER,
+        )
+        self.assertEqual(
+            graph[APP.H3_NODE_UPSCALE]["class_type"], "MiniMaxH3LatentUpscaleWithModel"
+        )
+        self.assertEqual(graph[APP.H3_NODE_UPSCALE]["inputs"]["width"], 1280)
+        self.assertEqual(graph[APP.H3_NODE_UPSCALE]["inputs"]["height"], 736)
+        self.assertEqual(graph[APP.H3_NODE_I2V_P2]["class_type"], "MiniMaxH3ImageToVideo")
+        self.assertEqual(graph[APP.H3_NODE_I2V_P2]["inputs"]["width"], 1280)
+        self.assertEqual(graph[APP.H3_NODE_I2V_P2]["inputs"]["height"], 736)
+        self.assertEqual(graph[APP.H3_NODE_NOISE_P2]["inputs"]["noise_seed"], 101)
+        self.assertAlmostEqual(
+            graph[APP.H3_NODE_SCHEDULER_P2]["inputs"]["denoise"],
+            APP._h3_sigma_to_basic_denoise(0.30, 12.0),
+            places=5,
+        )
+        self.assertEqual(
+            graph[APP.H3_NODE_VAE_DECODE]["inputs"]["samples"], [APP.H3_NODE_SAMPLER_P2, 0]
+        )
+        self.assertEqual(
+            graph[APP.H3_NODE_VAE_DECODE_AUDIO]["inputs"]["samples"],
+            [APP.H3_NODE_SAMPLER, 0],
+        )
+
+    def test_two_pass_ref2va_anchor_graph_with_face_ref(self) -> None:
+        graph = APP.build_h3_i2v_graph(
+            object_info=self._mock_full_h3_object_info(),
+            model_file=APP.H3_MODEL_QUALITY,
+            first_image_name="first.png",
+            last_image_name="last.png",
+            ref_image_name="face.png",
+            prompt="she smiles slightly",
+            width=864,
+            height=480,
+            length=124,
+            steps=20,
+            cfg=3.5,
+            sampler="res_multistep",
+            scheduler="simple",
+            seed=7,
+            enable_audio=True,
+            cond_mode="ref2va_anchor",
+            ref_image_size="max",
+            two_pass=True,
+            upscale_width=1280,
+            upscale_height=736,
+            pass2_steps=6,
+            pass2_denoise=0.30,
+        )
+        r2v = graph[APP.H3_NODE_I2V]
+        self.assertEqual(r2v["class_type"], "MiniMaxH3ReferenceToVideo")
+        self.assertEqual(r2v["inputs"]["ref_image_size"], "max")
+        self.assertEqual(r2v["inputs"]["ref_images.ref_image_1"], [APP.H3_NODE_FIRST_FRAME, 0])
+        self.assertEqual(r2v["inputs"]["ref_images.ref_image_2"], [APP.H3_NODE_REF_IMAGE, 0])
+        self.assertIn("<Picture 1>", r2v["inputs"]["prompt"])
+        self.assertIn("<Picture 2>", r2v["inputs"]["prompt"])
+        self.assertEqual(graph[APP.H3_NODE_ADD_GUIDE_FIRST]["class_type"], "MiniMaxH3AddGuide")
+        self.assertEqual(graph[APP.H3_NODE_ADD_GUIDE_FIRST]["inputs"]["frame_idx"], 0)
+        self.assertEqual(graph[APP.H3_NODE_ADD_GUIDE_LAST]["inputs"]["frame_idx"], -1)
+        # Pass 2 anchors must branch off the clean MiniMaxH3ReferenceToVideo output
+        self.assertEqual(
+            graph[APP.H3_NODE_ADD_GUIDE_FIRST_P2]["inputs"]["positive"],
+            [APP.H3_NODE_I2V, 0],
+        )
+        self.assertEqual(
+            graph[APP.H3_NODE_ADD_GUIDE_FIRST_P2]["inputs"]["latent"],
+            [APP.H3_NODE_UPSCALE, 0],
+        )
+        self.assertEqual(graph[APP.H3_NODE_GUIDER]["class_type"], "CFGGuider")
+        self.assertEqual(graph[APP.H3_NODE_GUIDER_P2]["class_type"], "CFGGuider")
+        self.assertEqual(
+            graph[APP.H3_NODE_GUIDER_P2]["inputs"]["positive"],
+            [APP.H3_NODE_ADD_GUIDE_LAST_P2, 0],
+        )
+
+    def test_two_pass_errors_cleanly_without_upscaler_model(self) -> None:
+        with self.assertRaises(RuntimeError) as ctx:
+            APP.build_h3_i2v_graph(
+                object_info=self._mock_full_h3_object_info(upscaler_opts=[]),
+                model_file=APP.H3_MODEL_TURBO,
+                first_image_name="first.png",
+                prompt="test",
+                width=864,
+                height=480,
+                length=22,
+                steps=8,
+                cfg=1.0,
+                sampler="euler",
+                scheduler="simple",
+                seed=1,
+                enable_audio=False,
+                two_pass=True,
+                upscale_width=1280,
+                upscale_height=736,
+            )
+        self.assertIn(APP.H3_DEFAULT_LATENT_UPSCALER, str(ctx.exception))
+
+    def test_studio_load_tuple_count_and_legacy_resolution_migration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "ui_state"
+            state_dir.mkdir(parents=True, exist_ok=True)
+            (state_dir / "state.json").write_text(
+                json.dumps({"settings": {"h3_resolution": "720p (scharf, langsam)"}}),
+                encoding="utf-8",
+            )
+            store = APP.SingleSessionStore(state_dir)
+            s = store.get_snapshot()["settings"]
+            self.assertEqual(s["h3_resolution"], APP.H3_RES_720P)
+            self.assertTrue(s["h3_two_pass"])
+            self.assertEqual(s["h3_cond_mode"], APP.H3_COND_MODE_AUTO)
+            self.assertEqual(s["h3_ref_image_size"], "max")
+
+        tree = ast.parse(APP_PATH.read_text(encoding="utf-8"))
+        outputs_len = None
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == "studio_load_outputs"
+                and isinstance(node.value, ast.List)
+            ):
+                outputs_len = len(node.value.elts)
+                break
+        self.assertIsNotNone(outputs_len)
+        self.assertEqual(len(APP.on_studio_load()), outputs_len)
 
 
 if __name__ == "__main__":

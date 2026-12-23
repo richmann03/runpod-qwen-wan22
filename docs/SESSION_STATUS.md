@@ -1,6 +1,6 @@
 # Projektstatus & Session-Handoff (`runpod-flux-inpaint`)
 
-Stand: **2026-12-23** *(MiniMax H3 Text-Encoder auf `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot` umgestellt → vorheriger GHCR-Stand `:sha-49b1411` als Rollback; Single-Session-Tag `pre-single-session` auf `7928eb2`)*
+Stand: **2026-12-23** *(2-Pass MiniMax-H3 3D-Latent-Upscaler + Ref2VA/Start-Anker auf `main` & live auf Pod `675b247th1xw7p`; vorheriger Encoder-Stand `99e24ff`; Single-Session-Tag `pre-single-session` auf `7928eb2`)*
 
 ---
 
@@ -61,12 +61,13 @@ Stand: **2026-12-23** *(MiniMax H3 Text-Encoder auf `ethanfel/Qwen3-VL-32B-Ultra
   - `vae/qwen_image_2.1_vae_bf16.safetensors` (`0.68 GB`)
   - `loras/chatrlabs-omni-lora-v0.1-bf16.safetensors` (`0.67 GB`)
   - `loras/chatrlabs-omni-turbo-8step-fp32.safetensors` (`0.67 GB`)
-- **MiniMax H3 · 10Eros-Max v1.0 (5 Dateien von HF, ~75.3 GB):**
+- **MiniMax H3 · 10Eros-Max v1.0 (6 Dateien von HF, ~76.0 GB):**
   - `diffusion_models/10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` (`22.89 GB`, Turbo)
   - `diffusion_models/10Eros_Max_raw_v1.0_ref2va_int8.safetensors` (`20.20 GB`, Qualität ohne Turbo)
   - `text_encoders/qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors` (`26.36 GB` / `24.55 GiB`, `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot`)
   - `vae/minimax_h3_video_vae_fp16.safetensors` (`5.21 GB`)
   - `vae/minimax_h3_audio_vae_fp32.safetensors` (`0.61 GB`)
+  - `latent_upscale_models/minimax_h3_latent_upscaler_3d_v1_bf16.safetensors` (`0.69 GB` / `690592992 Bytes`, `Comfy-Org/MiniMax-H3`, 2-Pass 3D-Latent-Upscaler)
 
 ---
 
