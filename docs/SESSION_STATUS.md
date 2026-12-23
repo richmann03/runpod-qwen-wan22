@@ -1,6 +1,6 @@
 # Projektstatus & Session-Handoff (`runpod-flux-inpaint`)
 
-Stand: **2026-12-20** *(Single-Session-Persistenz `/workspace/.ui_state`, entkoppelter Background-Job-Manager, responsive Smartphone-/Desktop-UI + 2-Finger-Pinch-Zoom → Rollback-Tag `pre-single-session` / GHCR `sha-7928eb2`)*
+Stand: **2026-12-23** *(MiniMax H3 Text-Encoder auf `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot` umgestellt → vorheriger GHCR-Stand `:sha-49b1411` als Rollback; Single-Session-Tag `pre-single-session` auf `7928eb2`)*
 
 ---
 
@@ -17,8 +17,8 @@ Stand: **2026-12-20** *(Single-Session-Persistenz `/workspace/.ui_state`, entkop
 ### Selbststart im Browser (ohne Antigravity & ohne Network Volume)
 1. **https://console.runpod.io/deploy** öffnen (`Network Volume` leer lassen).
 2. Oben rechts **Change Template → My templates → `qwen-wan22-auto`** (`7p1u24a455`) wählen.
-3. **Beliebige GPU ≥ 32 GB VRAM** wählen (empfohlen: **`RTX 5090`** oder `RTX PRO 6000` Blackwell, da der `nvfp4`-Text-Encoder von MiniMax H3 für Blackwell optimiert ist; alternativ `NVIDIA L40`, `L40S`, `RTX 6000 Ada`, `NVIDIA A40`). `Total disk: 160 GB` ist bereits gesetzt, keine Mount-Warnung → **Deploy Pod**.
-4. **Gesamtstartzeit ca. 10–15 Minuten** (1–3 Min. Image-Pull/Boot, Auto-Download von ~98 GB nach `/workspace/ComfyUI/models/`, Fortschritt in `/workspace/logs/download.log`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`; beim ersten Auto-Maske-Lauf einmalig +20–40 Sek. für Florence-2/SAM2).
+3. **Beliebige GPU ≥ 32 GB VRAM** wählen (empfohlen: **`RTX 5090`**, `RTX PRO 6000`, `RTX 6000 Ada`, `L40S` oder `NVIDIA A40` — der `INT8 ConvRot`-Text-Encoder von MiniMax H3 läuft nativ auf Blackwell, Ada und Ampere ohne NVFP4-Zwang). `Total disk: 160 GB` ist bereits gesetzt, keine Mount-Warnung → **Deploy Pod**.
+4. **Gesamtstartzeit ca. 10–15 Minuten** (1–3 Min. Image-Pull/Boot, Auto-Download von ~108 GB nach `/workspace/ComfyUI/models/`, Fortschritt in `/workspace/logs/download.log`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`; beim ersten Auto-Maske-Lauf einmalig +20–40 Sek. für Florence-2/SAM2).
 5. Unter **Connect** öffnen: **Port `7860`** (Gradio Web-UI), **Port `8188`** (ComfyUI), **Port `8888`** (JupyterLab).
 6. **Terminate statt Stop:** Da bewusst kein Network Volume (`mounts: {}`) gemountet wird, setzt **Stop** die `160 GB` Container-Disk ohnehin zurück und bindet den Pod fest an eine Host-GPU. Deshalb zuerst gewünschte Outputs herunterladen, danach **Pods → Terminate** → sofort **`$0.00/hr`** und **`$0.00/Monat`**.
 
@@ -61,10 +61,10 @@ Stand: **2026-12-20** *(Single-Session-Persistenz `/workspace/.ui_state`, entkop
   - `vae/qwen_image_2.1_vae_bf16.safetensors` (`0.68 GB`)
   - `loras/chatrlabs-omni-lora-v0.1-bf16.safetensors` (`0.67 GB`)
   - `loras/chatrlabs-omni-turbo-8step-fp32.safetensors` (`0.67 GB`)
-- **MiniMax H3 · 10Eros-Max v1.0 (5 Dateien von HF, ~64.6 GB):**
+- **MiniMax H3 · 10Eros-Max v1.0 (5 Dateien von HF, ~75.3 GB):**
   - `diffusion_models/10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` (`22.89 GB`, Turbo)
   - `diffusion_models/10Eros_Max_raw_v1.0_ref2va_int8.safetensors` (`20.20 GB`, Qualität ohne Turbo)
-  - `text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` (`15.69 GB`)
+  - `text_encoders/qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors` (`26.36 GB` / `24.55 GiB`, `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot`)
   - `vae/minimax_h3_video_vae_fp16.safetensors` (`5.21 GB`)
   - `vae/minimax_h3_audio_vae_fp32.safetensors` (`0.61 GB`)
 

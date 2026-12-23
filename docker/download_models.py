@@ -18,7 +18,7 @@ MIN_BYTES = 10 * 1024 * 1024  # 10 MB sanity floor
 KNOWN_SIZES: dict[str, int] = {
     "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors": 22893198448,
     "10Eros_Max_raw_v1.0_ref2va_int8.safetensors": 20197375416,
-    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": 15687142551,
+    "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors": 26363476151,
     "minimax_h3_video_vae_fp16.safetensors": 5207808496,
     "minimax_h3_audio_vae_fp32.safetensors": 605254808,
 }
@@ -73,9 +73,9 @@ HF_ASSETS_H3: list[tuple[str, str, str, str]] = [
         "",
     ),
     (
-        "Comfy-Org/MiniMax-H3",
-        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-        "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot",
+        "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
+        "text_encoders/qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
         "",
     ),
     (

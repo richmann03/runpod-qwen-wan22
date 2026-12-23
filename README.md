@@ -17,11 +17,11 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 ### Pod selbstständig im Browser starten (`https://console.runpod.io`)
 1. **Pods → Deploy** öffnen (`Network Volume` leer lassen).
 2. Oben auf **Change Template → My templates → `qwen-wan22-auto` (`7p1u24a455`)** umstellen.
-3. **Beliebige GPU ≥ 32 GB VRAM** in einem beliebigen Data Center wählen (empfohlen: **`RTX 5090`** oder `RTX PRO 6000` Blackwell, da der `nvfp4`-Text-Encoder von MiniMax H3 für Blackwell optimiert ist). `Total disk: 160 GB` ist bereits vorkonfiguriert.
+3. **Beliebige GPU ≥ 32 GB VRAM** in einem beliebigen Data Center wählen (empfohlen: **`RTX 5090`**, `RTX PRO 6000`, `RTX 6000 Ada`, `L40S` oder `A40` — der `INT8 ConvRot`-Text-Encoder von MiniMax H3 läuft nativ auf Blackwell, Ada und Ampere ohne NVFP4-Zwang). `Total disk: 160 GB` ist bereits vorkonfiguriert.
    - **Günstig (Basis):** `NVIDIA A40` (`48 GB`, ~$0.59/hr Secure / ~$0.35/hr Community).
    - **Empfohlen (Blackwell / Speed):** **`RTX 5090`** (`32 GB`, ~$1.39/hr Secure / ~$0.69/hr Community, bestes Tempo/€) oder `NVIDIA L40S` / `RTX 6000 Ada` (`48 GB`).
 4. **Deploy Pod** klicken.
-5. **Gesamtstartzeit ca. 10–15 Minuten** (1–3 Min. Image-Pull & Container-Boot, automatischer Download von ca. 98 GB nach `/workspace/ComfyUI/models/` — Fortschritt in `/workspace/logs/download.log`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`). Beim allerersten Einsatz der Auto-Maske auf einem frischen Pod werden Florence-2 und SAM2 einmalig nachgeladen (+20–40 Sek.).
+5. **Gesamtstartzeit ca. 10–15 Minuten** (1–3 Min. Image-Pull & Container-Boot, automatischer Download von ca. 108 GB nach `/workspace/ComfyUI/models/` — Fortschritt in `/workspace/logs/download.log`, 20–30 Sek. Start von ComfyUI `8188` + Gradio `7860`). Beim allerersten Einsatz der Auto-Maske auf einem frischen Pod werden Florence-2 und SAM2 einmalig nachgeladen (+20–40 Sek.).
 6. Im Pod auf **Connect** klicken:
    - **Port `7860` (HTTP):** Gradio Studio Web-UI *(während des Modell-Downloads zunächst `502`, nach Abschluss einfach `F5` drücken)*
    - **Port `8188` (HTTP):** ComfyUI direkt
@@ -57,12 +57,12 @@ Persistentes Image- & Auto-Download-Setup (ohne Network Volume) für Runpod mit 
 | `loras/` | `chatrlabs-omni-lora-v0.1-bf16.safetensors` | 0.67 GB | `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` |
 | `loras/` | `chatrlabs-omni-turbo-8step-fp32.safetensors` | 0.67 GB | `chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1` |
 
-### MiniMax H3 · 10Eros-Max v1.0 (~64.6 GB)
+### MiniMax H3 · 10Eros-Max v1.0 (~75.3 GB)
 | Ordner | Datei | Größe | Quelle (Hugging Face) |
 | --- | --- | ---: | --- |
 | `diffusion_models/` | `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` | 22.89 GB | `TenStrip/10Eros-Max` |
 | `diffusion_models/` | `10Eros_Max_raw_v1.0_ref2va_int8.safetensors` | 20.20 GB | `TenStrip/10Eros-Max` |
-| `text_encoders/` | `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` | 15.69 GB | `Comfy-Org/MiniMax-H3` |
+| `text_encoders/` | `qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors` | 26.36 GB | `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot` |
 | `vae/` | `minimax_h3_video_vae_fp16.safetensors` | 5.21 GB | `Comfy-Org/MiniMax-H3` |
 | `vae/` | `minimax_h3_audio_vae_fp32.safetensors` | 0.61 GB | `Comfy-Org/MiniMax-H3` |
 

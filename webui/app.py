@@ -943,7 +943,7 @@ QWEN_NODE_MASK_PREVIEW = "35"
 # --- MiniMax H3 · 10Eros-Max v1.0 constants ---
 H3_MODEL_TURBO = "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors"
 H3_MODEL_QUALITY = "10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
-H3_DEFAULT_TEXT_ENCODER = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+H3_DEFAULT_TEXT_ENCODER = "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors"
 H3_DEFAULT_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
 H3_DEFAULT_AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
 H3_ENHANCER_MODEL_ID = os.environ.get(
@@ -1024,7 +1024,7 @@ H3_REQUIRED_NODES = (
 
 _H3_NODE_LABELS: dict[str, str] = {
     H3_NODE_UNET: "10Eros-Max Modell laden",
-    H3_NODE_CLIP: "Qwen3-VL-32B Text-Encoder laden",
+    H3_NODE_CLIP: "Qwen3-VL-32B Ultra-Heretic (INT8 ConvRot) Text-Encoder laden",
     H3_NODE_VIDEO_VAE: "H3 Video-VAE laden",
     H3_NODE_AUDIO_VAE: "H3 Audio-VAE laden",
     H3_NODE_FIRST_FRAME: "Startbild laden",
@@ -2514,7 +2514,19 @@ def build_h3_i2v_graph(
         raise RuntimeError(
             "H3 Text-Encoder fehlt in ComfyUI – Download-Log /workspace/logs/download.log prüfen"
         )
-    clip_name = _h3_pick(clip_opts, H3_DEFAULT_TEXT_ENCODER, ("qwen3vl", "minimax"))
+    h3_clip_opts = [
+        o
+        for o in clip_opts
+        if any(k in str(o).lower() for k in ("qwen3vl_32b", "minimax", "heretic"))
+    ]
+    if not h3_clip_opts:
+        raise RuntimeError(
+            f"H3 Text-Encoder '{H3_DEFAULT_TEXT_ENCODER}' fehlt in ComfyUI – "
+            "Download-Log /workspace/logs/download.log prüfen"
+        )
+    clip_name = _h3_pick(
+        h3_clip_opts, H3_DEFAULT_TEXT_ENCODER, ("qwen3vl_32b", "heretic")
+    )
 
     clip_type_opts = _extract_combo_options(clip_inputs.get("type")) or []
     if "minimax" not in clip_type_opts:

@@ -581,5 +581,157 @@ class StaticHygieneTests(unittest.TestCase):
         self.assertIn(b"UI_STATE_DIR", raw)
 
 
+class H3TextEncoderSelectionTests(unittest.TestCase):
+    def _load_download_models(self):
+        dl_path = REPO_ROOT / "docker" / "download_models.py"
+        spec = importlib.util.spec_from_file_location("download_models_test", dl_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def _mock_h3_object_info(self, clip_opts: list[str]) -> dict:
+        return {
+            "UNETLoader": {
+                "input": {
+                    "required": {
+                        "unet_name": [[APP.H3_MODEL_TURBO]],
+                        "weight_dtype": [["default"]],
+                    }
+                }
+            },
+            "CLIPLoader": {
+                "input": {
+                    "required": {
+                        "clip_name": [clip_opts],
+                        "type": [["qwen_image", "minimax"]],
+                        "device": [["default"]],
+                    }
+                }
+            },
+            "VAELoader": {
+                "input": {
+                    "required": {
+                        "vae_name": [[APP.H3_DEFAULT_VIDEO_VAE, APP.H3_DEFAULT_AUDIO_VAE]],
+                    }
+                }
+            },
+            "LoadImage": {"input": {"required": {"image": [["first.png"]]}}},
+            "MiniMaxH3ImageToVideo": {
+                "input": {
+                    "required": {
+                        "clip": ["CLIP"],
+                        "vae": ["VAE"],
+                        "prompt": ["STRING"],
+                        "width": ["INT"],
+                        "height": ["INT"],
+                        "length": ["INT"],
+                    },
+                    "optional": {
+                        "first_frame": ["IMAGE"],
+                        "last_frame": ["IMAGE"],
+                    },
+                }
+            },
+            "BasicGuider": {"input": {"required": {"model": ["MODEL"], "conditioning": ["CONDITIONING"]}}},
+            "RandomNoise": {"input": {"required": {"noise_seed": ["INT"]}}},
+            "KSamplerSelect": {"input": {"required": {"sampler_name": [["euler", "res_multistep"]]}}},
+            "BasicScheduler": {
+                "input": {
+                    "required": {
+                        "model": ["MODEL"],
+                        "scheduler": [["simple"]],
+                        "steps": ["INT"],
+                        "denoise": ["FLOAT"],
+                    }
+                }
+            },
+            "SamplerCustomAdvanced": {
+                "input": {
+                    "required": {
+                        "noise": ["NOISE"],
+                        "guider": ["GUIDER"],
+                        "sampler": ["SAMPLER"],
+                        "sigmas": ["SIGMAS"],
+                        "latent_image": ["LATENT"],
+                    }
+                }
+            },
+            "VAEDecode": {"input": {"required": {"samples": ["LATENT"], "vae": ["VAE"]}}},
+            "VAEDecodeAudio": {"input": {"required": {"samples": ["LATENT"], "vae": ["VAE"]}}},
+            "CreateVideo": {
+                "input": {
+                    "required": {"images": ["IMAGE"], "fps": ["FLOAT"]},
+                    "optional": {"audio": ["AUDIO"]},
+                }
+            },
+            "SaveVideo": {
+                "input": {
+                    "required": {
+                        "video": ["VIDEO"],
+                        "filename_prefix": ["STRING"],
+                        "format": [["mp4", "auto"]],
+                        "codec": [["h264", "auto"]],
+                    }
+                }
+            },
+        }
+
+    def _build_graph(self, clip_opts: list[str]) -> dict:
+        return APP.build_h3_i2v_graph(
+            object_info=self._mock_h3_object_info(clip_opts),
+            model_file=APP.H3_MODEL_TURBO,
+            first_image_name="first.png",
+            prompt="test motion",
+            width=512,
+            height=512,
+            length=22,
+            steps=8,
+            cfg=1.0,
+            sampler="euler",
+            scheduler="simple",
+            seed=42,
+            enable_audio=True,
+        )
+
+    def test_download_models_and_app_match_ultra_heretic(self) -> None:
+        dl = self._load_download_models()
+        expected_repo = "ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot"
+        expected_file = "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors"
+        expected_dest = f"text_encoders/{expected_file}"
+
+        self.assertEqual(APP.H3_DEFAULT_TEXT_ENCODER, expected_file)
+        self.assertEqual(dl.KNOWN_SIZES.get(expected_file), 26363476151)
+        self.assertIn((expected_repo, expected_file, expected_dest, ""), dl.HF_ASSETS_H3)
+        self.assertNotIn("qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", dl.KNOWN_SIZES)
+
+    def test_prefers_ultra_heretic_over_8b_and_nvfp4(self) -> None:
+        heretic = "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors"
+        nvfp4 = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+        qwen8b = "qwen3vl_8b_int8_convrot.safetensors"
+
+        graph = self._build_graph([qwen8b, nvfp4, heretic])
+        self.assertEqual(graph[APP.H3_NODE_CLIP]["inputs"]["clip_name"], heretic)
+
+    def test_matches_ultra_heretic_in_subfolder(self) -> None:
+        sub = "H3/qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors"
+        qwen8b = "qwen3vl_8b_int8_convrot.safetensors"
+
+        graph = self._build_graph([qwen8b, sub])
+        self.assertEqual(graph[APP.H3_NODE_CLIP]["inputs"]["clip_name"], sub)
+
+    def test_falls_back_to_nvfp4_when_only_nvfp4_present(self) -> None:
+        nvfp4 = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
+        qwen8b = "qwen3vl_8b_int8_convrot.safetensors"
+
+        graph = self._build_graph([qwen8b, nvfp4])
+        self.assertEqual(graph[APP.H3_NODE_CLIP]["inputs"]["clip_name"], nvfp4)
+
+    def test_rejects_only_qwen_8b_encoder(self) -> None:
+        with self.assertRaises(RuntimeError) as ctx:
+            self._build_graph(["qwen3vl_8b_int8_convrot.safetensors"])
+        self.assertIn(APP.H3_DEFAULT_TEXT_ENCODER, str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
