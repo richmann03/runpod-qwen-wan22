@@ -28,6 +28,7 @@ mkdir -p \
   "${WORKSPACE_DIR}/ComfyUI/models/vae" \
   "${WORKSPACE_DIR}/ComfyUI/models/loras" \
   "${WORKSPACE_DIR}/ComfyUI/models/latent_upscale_models" \
+  "${WORKSPACE_DIR}/ComfyUI/models/face_fix" \
   "${WORKSPACE_DIR}/ComfyUI/models/LLM" \
   "${WORKSPACE_DIR}/ComfyUI/models/sam2" \
   "${WORKSPACE_DIR}/output" \
@@ -77,6 +78,7 @@ export UI_STATE_DIR="${WORKSPACE_DIR}/.ui_state"
 export COMFYUI_URL="http://127.0.0.1:${COMFYUI_PORT}"
 export LORAS_DIR="${WORKSPACE_DIR}/ComfyUI/models/loras"
 export DIFFUSION_MODELS_DIR="${WORKSPACE_DIR}/ComfyUI/models/diffusion_models"
+export FACE_FIX_MODELS_DIR="${WORKSPACE_DIR}/ComfyUI/models/face_fix"
 export QWEN_WORKFLOW_PATH="/opt/app/workflows/qwen_21_edit_api.json"
 export WORKFLOW_PATH="/opt/app/workflows/qwen_21_edit_api.json"
 export GRADIO_HOST

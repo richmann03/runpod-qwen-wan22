@@ -1,6 +1,6 @@
 # Projektstatus & Session-Handoff (`runpod-flux-inpaint`)
 
-Stand: **2026-12-23** *(2-Pass MiniMax-H3 3D-Latent-Upscaler + Ref2VA/Start-Anker auf `main` & live auf Pod `675b247th1xw7p`; vorheriger Encoder-Stand `99e24ff`; Single-Session-Tag `pre-single-session` auf `7928eb2`)*
+Stand: **2026-12-23** *(Startbild-Face-Fix ONNX auf `main` & live auf Pod `675b247th1xw7p`; vorheriger Stand `058f044` mit 2-Pass MiniMax-H3 3D-Latent-Upscaler + Ref2VA/Start-Anker; Single-Session-Tag `pre-single-session` auf `7928eb2`)*
 
 ---
 
@@ -68,6 +68,11 @@ Stand: **2026-12-23** *(2-Pass MiniMax-H3 3D-Latent-Upscaler + Ref2VA/Start-Anke
   - `vae/minimax_h3_video_vae_fp16.safetensors` (`5.21 GB`)
   - `vae/minimax_h3_audio_vae_fp32.safetensors` (`0.61 GB`)
   - `latent_upscale_models/minimax_h3_latent_upscaler_3d_v1_bf16.safetensors` (`0.69 GB` / `690592992 Bytes`, `Comfy-Org/MiniMax-H3`, 2-Pass 3D-Latent-Upscaler)
+- **Startbild-Face-Fix ONNX (4 Dateien von HF, ~1.08 GB, `/workspace/ComfyUI/models/face_fix/`):**
+  - `face_fix/det_10g.onnx` (`16923827 Bytes`, `Aitrepreneur/insightface`)
+  - `face_fix/w600k_r50.onnx` (`174383860 Bytes`, `Aitrepreneur/insightface`)
+  - `face_fix/inswapper_128.onnx` (`554253681 Bytes`, `Aitrepreneur/insightface`)
+  - `face_fix/GFPGANv1.4.onnx` (`340256686 Bytes`, `Neus/GFPGANv1.4`)
 
 ---
 

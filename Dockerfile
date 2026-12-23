@@ -21,7 +21,8 @@ RUN /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python \
       torch==2.11.0 torchvision==0.26.0 torchaudio==2.11.0 \
       --index-url https://download.pytorch.org/whl/cu128 && \
     /opt/uv/uv pip install --no-cache --python /opt/venv/bin/python \
-      "gradio>=5.0.0" "requests>=2.32.0" "pillow>=10.0.0" "huggingface_hub>=0.30.0" "hf_xet"
+      "gradio>=5.0.0" "requests>=2.32.0" "pillow>=10.0.0" "huggingface_hub>=0.30.0" "hf_xet" \
+      "opencv-python-headless>=4.10.0" "onnx>=1.16.0" "onnxruntime-gpu>=1.21.0"
 
 # Layer 3: ComfyUI + custom nodes + requirements
 ARG COMFYUI_CACHE_BUST=2026-12-17-h3
@@ -45,6 +46,7 @@ RUN echo "ComfyUI cache bust ${COMFYUI_CACHE_BUST}" && \
 
 # Layer 4: Application code, validated workflows, and boot scripts
 COPY webui/app.py /opt/app/webui/app.py
+COPY webui/face_fix.py /opt/app/webui/face_fix.py
 COPY workflows/qwen_21_edit_api.json /opt/app/workflows/qwen_21_edit_api.json
 COPY docker/download_models.py /opt/app/download_models.py
 COPY docker/boot.sh /opt/app/boot.sh

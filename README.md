@@ -72,6 +72,14 @@ Werden erst beim ersten Aufruf von **Auto-Maske per Prompt** in `/workspace/Comf
 - `LLM/microsoft/Florence-2-large` (`DownloadAndLoadFlorence2Model`)
 - `sam2/sam2.1_hiera_base_plus.safetensors` (`DownloadAndLoadSAM2Model`)
 
+### Startbild-Face-Fix ONNX (~1.08 GB, zensurfrei)
+| Ordner | Datei | Größe | Quelle (Hugging Face) |
+| --- | --- | ---: | --- |
+| `face_fix/` | `det_10g.onnx` | 16.9 MB | `Aitrepreneur/insightface` |
+| `face_fix/` | `w600k_r50.onnx` | 174.4 MB | `Aitrepreneur/insightface` |
+| `face_fix/` | `inswapper_128.onnx` | 554.3 MB | `Aitrepreneur/insightface` |
+| `face_fix/` | `GFPGANv1.4.onnx` | 340.3 MB | `Neus/GFPGANv1.4` |
+
 ---
 
 ## 4. Workflows, Presets & Settings
@@ -125,6 +133,7 @@ Innerhalb des Hauptmodells `Qwen-Image-2.1 (Bild-Edit / T2I)` stehen drei umscha
   - **⚡ Turbo (Standard):** `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA), `8 Steps` (Pass 2: `4`), `euler / simple`, `CFG 1.0`.
   - **🎬 Qualität (ohne Turbo):** `10Eros_Max_raw_v1.0_ref2va_int8`, `20 Steps` (Pass 2: `6`), `res_multistep / simple`, `CFG 1.0`. Im `Auto`-Conditioning-Modus läuft dieses Modell nativ über `MiniMaxH3ReferenceToVideo` + `MiniMaxH3AddGuide`.
 - **2-Pass 3D-Latent-Upscaler (Standard an):** Skaliert den 24-Kanal-Video-Latent per `minimax_h3_latent_upscaler_3d_v1_bf16.safetensors` direkt im Latent-Raum (`480p → 720p` bzw. `640p → 1080p`) und verfeinert mit invertiertem `shift_video=12.0`-Start-Sigma (`0.30`). Stereo-Audio wird direkt aus Pass 1 dekodiert.
+- **👤 Startbild-Face-Fix (`webui/face_fix.py`, Standard an):** Reines ONNX-Post-Processing (`SCRFD` + `ArcFace` + `inswapper_128` + `GFPGANv1.4`, PyAV mit verlustfreiem Audio-Erhalt, ohne NSFW-Filter) verankert Startbild-Gesichter per 1-zu-1-Tracking und optionalem `<Picture 2>`-Close-up im Video zurück auf das Original — fremde neu ins Bild tretende Personen bleiben unberührt. Zusätzlich über den Knopf **„👤 Face-Fix jetzt auf aktuelles Video anwenden“** auf bereits fertige Videos anwendbar.
 - **Audio-Ausschalter (`🔊 Nativen H3-Ton (Audio) generieren`):** Standardmäßig aktiv; deaktiviert wird ein stummes MP4 ohne Tonspur erzeugt (Audio-VAE und `VAEDecodeAudio` werden übersprungen).
 - **✨ Prompt verbessern (KI):** Analysiert Startbild (und optional Endbild) + Stichwort-Prompt lokal mit `huihui-ai/Huihui-Qwen3-VL-4B-Instruct-abliterated` (On-Demand-Download ~8.9 GB beim ersten Klick, anschließend vollständiges VRAM-Cleanup) und erzeugt einen englischen MiniMax-H3-Video- und Audio-Prompt.
 - **Auflösung & Dauer:** `480p`, `720p` *(Standard)* oder `1080p (2-Pass HD)` mit wählbarem Seitenverhältnis (`Auto`, `16:9`, `9:16`, `1:1`, auf Vielfache von `32` gerundet); Dauer `2.0–15.0 s` wird automatisch auf das H3-Blockraster (`17k + 5` Frames bei `24 FPS`, z. B. `5 s → 124 Frames`) aufgerundet.

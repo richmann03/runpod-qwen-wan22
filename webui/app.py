@@ -865,6 +865,7 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 - **⚡ Turbo (Standard):** Nutzt `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ` (Hybrid/FL2VA, pixelgenaues Startbild, optional auch Endbild). Standard: `8 Steps`, `euler / simple`, `CFG 1.0`.
 - **🎬 Qualität (ohne Turbo):** Nutzt `10Eros_Max_raw_v1.0_ref2va_int8` ohne Turbo-Verschmelzung. Standard: `20 Steps`, `res_multistep / simple`, `CFG 1.0`. Im `Auto`-Conditioning-Modus läuft `raw_v1.0_ref2va` nativ über `MiniMaxH3ReferenceToVideo` (`<Picture 1>`, optional `<Picture 2>` Gesichts-Close-up) + `MiniMaxH3AddGuide`-Startbild-Anker.
 - **✨ 2-Pass 3D-Latent-Upscaler (Standard an):** Erzeugt in Pass 1 das Video bei `480p`/`640p` (~0.4–0.7 MP), skaliert den 24-Kanal-Video-Latent per `MiniMaxH3LatentUpscaleWithModel` (`minimax_h3_latent_upscaler_3d_v1_bf16.safetensors`) direkt im Latent-Raum auf Zielauflösung (`720p` oder `1080p`) hoch und verfeinert in Pass 2 mit invertiertem `shift_video=12.0`-Sigma (`denoise` ~`0.30`) & High-Res-Startbild-Anker für deutlich stabilere, schärfere Gesichter. Die Tonspur bleibt verlustfrei aus Pass 1 erhalten.
+- **👤 Startbild-Face-Fix (Standard an, zensurfrei):** Nach der Videogenerierung (oder einzeln über **„👤 Face-Fix jetzt auf aktuelles Video anwenden“**) verankert eine reine ONNX-Pipeline (`SCRFD` + `ArcFace` + `inswapper_128` + `GFPGANv1.4`) alle Startbild-Gesichter per 1-zu-1-Tracking im gesamten Video zurück auf das Original (optional geschärft über `<Picture 2>` Gesichts-Close-up). Neu ins Bild tretende fremde Personen bleiben unberührt; die Tonspur bleibt verlustfrei erhalten.
 - **Gesichts-Referenz & Conditioning-Modus:** Über `Conditioning / Identitäts-Anker` lässt sich zwischen `Auto`, `I2V`, `Ref2VA + Start-Anker` und `Ref2VA pur` wählen. Optional kannst du unter **Endbild & Gesichts-Referenz** ein scharfes Gesichts-Close-up (`<Picture 2>`) hinterlegen (`ref_image_size = max` für beste Identitätstreue).
 - **🔊 Tonspur umschaltbar:** Über die Checkbox `🔊 Nativen H3-Ton (Audio) generieren` lässt sich die Tonspur komplett ausschalten (stummes MP4, überspringt Audio-VAE).
 - **✨ Prompt verbessern (KI):** Analysiert auf Wunsch das Startbild (und optional Endbild) lokal mit `Huihui-Qwen3-VL-4B-abliterated` und formuliert aus kurzen Stichworten einen detaillierten englischen MiniMax-H3-Video- und Audio-Prompt.
@@ -973,6 +974,9 @@ H3_SHIFT_AUDIO = 3.0
 H3_TURBO_PASS2_STEPS = 4
 H3_QUALITY_PASS2_STEPS = 6
 H3_DEFAULT_PASS2_DENOISE = 0.30
+H3_DEFAULT_FACE_FIX = True
+H3_DEFAULT_FACE_RESTORE = 0.75
+H3_DEFAULT_FACE_THRESH = 0.22
 
 H3_DEFAULT_CFG = 1.0
 H3_FPS = 24
@@ -1213,11 +1217,46 @@ def _model_family(model_choice: str) -> str:
     return "h3" if model_choice == MODEL_H3 else "qwen"
 
 
+def _load_face_fix_module() -> Any:
+    """Lazily import sibling webui/face_fix.py regardless of sys.path."""
+    import importlib.util
+    import sys
+
+    mod_name = "webui_face_fix_runtime"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    ff_path = Path(__file__).resolve().parent / "face_fix.py"
+    if not ff_path.is_file():
+        raise RuntimeError(f"Face-Fix Modul fehlt: {ff_path}")
+    spec = importlib.util.spec_from_file_location(mod_name, ff_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Face-Fix Modul konnte nicht geladen werden: {ff_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _resolve_face_fix_output_path(filename: str) -> Path:
+    """Prefer OUTPUT_DIR/video for Live Viewer visibility, falling back to GRADIO_TEMP_DIR."""
+    target_dir = OUTPUT_DIR / "video"
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        probe = target_dir / filename
+        if os.access(target_dir, os.W_OK):
+            return probe
+    except OSError:
+        pass
+    GRADIO_TEMP_DIR.mkdir(parents=True, exist_ok=True)
+    return GRADIO_TEMP_DIR / filename
+
+
 def on_model_change(
     selected_model: str,
     prev_model: str | None = None,
     qwen_mode: str = QWEN_MODE_STANDARD,
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, str, str]:
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, str, str]:
     """Switch visible UI panels between Qwen-Image-2.1 and MiniMax H3 with smart VRAM free."""
     is_h3 = selected_model == MODEL_H3
     show_mask_preview = (not is_h3) and (qwen_mode != QWEN_MODE_STANDARD)
@@ -1253,6 +1292,7 @@ def on_model_change(
         gr.update(visible=show_mask_preview),
         gr.update(visible=not is_h3),
         gr.update(visible=is_h3),
+        gr.update(visible=is_h3),
         selected_model,
         status,
     )
@@ -1277,7 +1317,7 @@ def on_qwen_mode_change(mode: str) -> tuple[Any, Any, Any, Any, Any, Any]:
 
 def send_qwen_image_to_video(
     last_qwen_img: Image.Image | None = None,
-) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, str]:
     """Transfer the last generated Qwen image to MiniMax H3 start image and switch mode."""
     source_img: Image.Image | None = None
     if _SESSION_STORE is not None:
@@ -1294,6 +1334,7 @@ def send_qwen_image_to_video(
 
     if source_img is None:
         return (
+            gr.update(),
             gr.update(),
             gr.update(),
             gr.update(),
@@ -1334,6 +1375,7 @@ def send_qwen_image_to_video(
         gr.update(visible=False),
         gr.update(visible=False),
         gr.update(visible=False),
+        gr.update(visible=True),
         gr.update(visible=True),
         MODEL_H3,
         status,
@@ -4759,6 +4801,9 @@ def run_h3_i2v(
     pass2_steps: int | float = H3_TURBO_PASS2_STEPS,
     pass2_denoise: float = H3_DEFAULT_PASS2_DENOISE,
     ref_image_size: str = "max",
+    face_fix: bool = H3_DEFAULT_FACE_FIX,
+    face_restore: float = H3_DEFAULT_FACE_RESTORE,
+    face_thresh: float = H3_DEFAULT_FACE_THRESH,
 ) -> Iterator[tuple[str | None, str, str]]:
     """Run a 1-pass or 2-pass MiniMax H3 / 10Eros-Max ComfyUI job and return the generated H.264 MP4."""
     started = time.monotonic()
@@ -4994,19 +5039,114 @@ def run_h3_i2v(
                 f"Kein Video-Output von Node '{H3_NODE_SAVE_VIDEO}' erhalten."
             )
 
+        face_fix_note = ""
+        if bool(face_fix):
+            ff_mod = _load_face_fix_module()
+            used_restore = max(0.0, min(1.0, float(face_restore)))
+            used_thresh = max(0.10, min(0.50, float(face_thresh)))
+            out_ff_path = _resolve_face_fix_output_path(f"H3_10Eros_{run_tag}_facefix.mp4")
+
+            progress_queue: list[tuple[int, int]] = []
+            ff_done = threading.Event()
+            ff_result: dict[str, Any] = {}
+            ff_error: list[BaseException] = []
+
+            def _ff_progress(cur: int, total: int) -> None:
+                progress_queue.append((cur, total))
+
+            def _ff_run() -> None:
+                try:
+                    res = ff_mod.apply_face_fix_to_video(
+                        video_path,
+                        out_ff_path,
+                        rgb_first,
+                        ref_image=rgb_ref,
+                        restore_blend=used_restore,
+                        match_thresh=used_thresh,
+                        progress_cb=_ff_progress,
+                        cancel_event=cancel_event,
+                    )
+                    ff_result.update(res)
+                except BaseException as exc:  # noqa: BLE001
+                    ff_error.append(exc)
+                finally:
+                    ff_done.set()
+
+            ff_thread = threading.Thread(target=_ff_run, name=f"h3-ff-{run_tag}", daemon=True)
+            yield (
+                gr.update(),
+                render_progress_html(
+                    progress_title,
+                    detail="Face-Fix: Analysiere Startbild & Video-Frames...",
+                    percent=95.0,
+                    elapsed_s=time.monotonic() - started,
+                    state="running",
+                ),
+                f"{running_status}\nFace-Fix läuft (Startbild-Verankerung + GFPGAN)...",
+            )
+            ff_thread.start()
+            while not ff_done.wait(timeout=0.5):
+                if progress_queue:
+                    cur_f, tot_f = progress_queue[-1]
+                    pct = 95.0 + 4.5 * (cur_f / max(1, tot_f))
+                    detail_ff = f"Face-Fix: Frame {cur_f}/{tot_f}..."
+                    progress(min(0.99, pct / 100.0), desc=detail_ff)
+                    yield (
+                        gr.update(),
+                        render_progress_html(
+                            progress_title,
+                            detail=detail_ff,
+                            percent=pct,
+                            elapsed_s=time.monotonic() - started,
+                            state="running",
+                        ),
+                        f"{running_status}\n{detail_ff}",
+                    )
+            ff_thread.join()
+
+            if ff_error:
+                err_obj = ff_error[0]
+                if isinstance(err_obj, InterruptedError):
+                    el = time.monotonic() - started
+                    yield (
+                        video_path,
+                        render_progress_html(
+                            progress_title,
+                            detail="Face-Fix abgebrochen (Original-Video erhalten)",
+                            percent=95.0,
+                            elapsed_s=el,
+                            state="cancelled",
+                        ),
+                        f"Face-Fix abgebrochen nach {el:.1f}s – Original-Video wurde beibehalten.",
+                    )
+                    return
+                raise RuntimeError(f"Face-Fix fehlgeschlagen: {err_obj}") from err_obj
+
+            skipped = ff_result.get("skipped_reason")
+            if skipped:
+                face_fix_note = f" | Face-Fix übersprungen: {skipped}"
+            else:
+                video_path = str(out_ff_path)
+                face_fix_note = (
+                    f" | Face-Fix: {ff_result.get('frames_swapped', 0)}/{ff_result.get('frames_total', 0)} Frames "
+                    f"({ff_result.get('faces_swapped_total', 0)} Gesichter, {ff_result.get('source_faces', 0)} Start-ID(s), "
+                    f"GFPGAN {used_restore:.2f}, {ff_result.get('provider', '?')})"
+                )
+
         elapsed = time.monotonic() - started
         progress(1.0, desc="Video fertig")
         status_msg = (
             f"OK (MiniMax H3 · 10Eros-Max) | Modus: {variant_short} | {cond_label} | {audio_label} | Modell: {model_file} | "
             f"{pass_label} | {frame_count} Frames ({H3_FPS} FPS) | "
             f"P1: {used_steps} Steps | {sampler}/{scheduler} | CFG: {used_cfg:.1f} | "
-            f"Seed: {run_seed} | Dauer: {elapsed:.1f}s | Prompt-ID: {prompt_id}"
+            f"Seed: {run_seed}{face_fix_note} | Dauer: {elapsed:.1f}s | Prompt-ID: {prompt_id}"
         )
         done_res = f"{width}×{height} → {w2}×{h2}" if use_two_pass else f"{width}×{height}"
+        ff_short = " + Face-Fix" if (bool(face_fix) and "übersprungen" not in face_fix_note) else ""
         done_detail = (
-            f"Video + Ton erstellt ({done_res}, {cond_label}, {frame_count} Frames @ {H3_FPS} FPS)"
+            f"Video + Ton{ff_short} erstellt ({done_res}, {cond_label}, {frame_count} Frames @ {H3_FPS} FPS)"
             if audio_on
-            else f"Video (ohne Ton) erstellt ({done_res}, {cond_label}, {frame_count} Frames @ {H3_FPS} FPS)"
+            else f"Video (ohne Ton){ff_short} erstellt ({done_res}, {cond_label}, {frame_count} Frames @ {H3_FPS} FPS)"
         )
         done_html = render_progress_html(
             progress_title,
@@ -5026,6 +5166,158 @@ def run_h3_i2v(
             state="error",
         )
         yield None, err_html, f"FEHLER (MiniMax H3):\n{exc}"
+
+
+def run_h3_face_fix_existing(
+    video_path: str | None,
+    start_image: Image.Image | None,
+    ref_image: Image.Image | None = None,
+    face_restore: float = H3_DEFAULT_FACE_RESTORE,
+    face_thresh: float = H3_DEFAULT_FACE_THRESH,
+    session_id: str | None = None,
+    progress: gr.Progress = gr.Progress(),
+) -> Iterator[tuple[str | None, str, str]]:
+    """Apply Start-Frame Face-Fix directly onto an already generated H3 video without re-rendering."""
+    started = time.monotonic()
+    cancel_event = _get_cancel_event(session_id)
+    cancel_event.clear()
+    progress_title = "Face-Fix (Startbild-Gesichts-Lock)"
+    try:
+        if not video_path or not Path(video_path).is_file():
+            raise ValueError("Kein aktuelles Video vorhanden – bitte zuerst ein Video generieren.")
+        if start_image is None:
+            raise ValueError("Kein Startbild vorhanden – bitte das Original-Startbild oben hochladen.")
+
+        rgb_first = start_image.convert("RGB")
+        rgb_ref = ref_image.convert("RGB") if ref_image is not None else None
+        used_restore = max(0.0, min(1.0, float(face_restore)))
+        used_thresh = max(0.10, min(0.50, float(face_thresh)))
+        tag = uuid.uuid4().hex[:10]
+        out_path = _resolve_face_fix_output_path(f"H3_FaceFix_{tag}.mp4")
+
+        ff_mod = _load_face_fix_module()
+        progress_queue: list[tuple[int, int]] = []
+        ff_done = threading.Event()
+        ff_result: dict[str, Any] = {}
+        ff_error: list[BaseException] = []
+
+        def _ff_progress(cur: int, total: int) -> None:
+            progress_queue.append((cur, total))
+
+        def _ff_run() -> None:
+            try:
+                res = ff_mod.apply_face_fix_to_video(
+                    video_path,
+                    out_path,
+                    rgb_first,
+                    ref_image=rgb_ref,
+                    restore_blend=used_restore,
+                    match_thresh=used_thresh,
+                    progress_cb=_ff_progress,
+                    cancel_event=cancel_event,
+                )
+                ff_result.update(res)
+            except BaseException as exc:  # noqa: BLE001
+                ff_error.append(exc)
+            finally:
+                ff_done.set()
+
+        yield (
+            gr.update(),
+            render_progress_html(
+                progress_title,
+                detail="Lade ONNX-Modelle & analysiere Startbild...",
+                percent=5.0,
+                elapsed_s=time.monotonic() - started,
+                state="running",
+            ),
+            "Face-Fix läuft auf aktuellem Video...",
+        )
+        t = threading.Thread(target=_ff_run, name=f"ff-only-{tag}", daemon=True)
+        t.start()
+        while not ff_done.wait(timeout=0.4):
+            if progress_queue:
+                cur_f, tot_f = progress_queue[-1]
+                pct = 5.0 + 93.0 * (cur_f / max(1, tot_f))
+                detail = f"Frame {cur_f}/{tot_f}..."
+                progress(min(0.99, pct / 100.0), desc=detail)
+                yield (
+                    gr.update(),
+                    render_progress_html(
+                        progress_title,
+                        detail=detail,
+                        percent=pct,
+                        elapsed_s=time.monotonic() - started,
+                        state="running",
+                    ),
+                    f"Face-Fix läuft: {detail}",
+                )
+        t.join()
+
+        if ff_error:
+            err_obj = ff_error[0]
+            if isinstance(err_obj, InterruptedError):
+                el = time.monotonic() - started
+                yield (
+                    gr.update(),
+                    render_progress_html(
+                        progress_title,
+                        detail="Face-Fix sofort abgebrochen",
+                        percent=0.0,
+                        elapsed_s=el,
+                        state="cancelled",
+                    ),
+                    f"SOFORT ABGEBROCHEN (Face-Fix) nach {el:.1f}s.",
+                )
+                return
+            raise RuntimeError(str(err_obj)) from err_obj
+
+        el = time.monotonic() - started
+        skipped = ff_result.get("skipped_reason")
+        if skipped:
+            yield (
+                gr.update(),
+                render_progress_html(
+                    progress_title,
+                    detail=skipped,
+                    percent=100.0,
+                    elapsed_s=el,
+                    state="idle",
+                ),
+                f"Face-Fix übersprungen: {skipped}",
+            )
+            return
+
+        status_msg = (
+            f"OK (Face-Fix) | {ff_result.get('frames_swapped', 0)}/{ff_result.get('frames_total', 0)} Frames | "
+            f"{ff_result.get('faces_swapped_total', 0)} Gesichter ({ff_result.get('source_faces', 0)} Start-ID(s)) | "
+            f"GFPGAN {used_restore:.2f} | Schwelle {used_thresh:.2f} | Provider: {ff_result.get('provider', '?')} | "
+            f"Dauer: {el:.1f}s | Datei: {out_path}"
+        )
+        progress(1.0, desc="Face-Fix fertig")
+        yield (
+            str(out_path),
+            render_progress_html(
+                progress_title,
+                detail=f"{ff_result.get('frames_swapped', 0)}/{ff_result.get('frames_total', 0)} Frames korrigiert",
+                percent=100.0,
+                elapsed_s=el,
+                state="done",
+            ),
+            status_msg,
+        )
+    except Exception as exc:  # noqa: BLE001
+        yield (
+            gr.update(),
+            render_progress_html(
+                progress_title,
+                detail="Face-Fix fehlgeschlagen",
+                percent=0.0,
+                elapsed_s=time.monotonic() - started,
+                state="error",
+            ),
+            f"FEHLER (Face-Fix):\n{exc}",
+        )
 
 
 def _scan_output_media(
@@ -5468,6 +5760,9 @@ class SingleSessionStore:
                 "h3_pass2_steps": H3_TURBO_PASS2_STEPS,
                 "h3_pass2_denoise": H3_DEFAULT_PASS2_DENOISE,
                 "h3_ref_image_size": "max",
+                "h3_face_fix": H3_DEFAULT_FACE_FIX,
+                "h3_face_restore": H3_DEFAULT_FACE_RESTORE,
+                "h3_face_thresh": H3_DEFAULT_FACE_THRESH,
                 "h3_prompt": "",
                 "h3_audio_prompt": "",
                 "h3_duration": 5.0,
@@ -5585,6 +5880,17 @@ class SingleSessionStore:
         s["qwen_turbo"] = bool(s["qwen_turbo"])
         s["h3_audio_enabled"] = bool(s["h3_audio_enabled"])
         s["h3_two_pass"] = bool(s["h3_two_pass"])
+        s["h3_face_fix"] = bool(s["h3_face_fix"])
+        try:
+            s["h3_face_restore"] = max(0.0, min(1.0, float(s["h3_face_restore"])))
+        except (TypeError, ValueError):
+            s["h3_face_restore"] = H3_DEFAULT_FACE_RESTORE
+            dirty = True
+        try:
+            s["h3_face_thresh"] = max(0.10, min(0.50, float(s["h3_face_thresh"])))
+        except (TypeError, ValueError):
+            s["h3_face_thresh"] = H3_DEFAULT_FACE_THRESH
+            dirty = True
         s["viewer_autorefresh"] = bool(s["viewer_autorefresh"])
 
         raw_inputs = raw.get("inputs")
@@ -5708,6 +6014,16 @@ class SingleSessionStore:
                     value = _normalize_h3_cond_mode(value)
                 elif key == "h3_ref_image_size":
                     value = value if value in H3_REF_SIZE_CHOICES else "max"
+                elif key == "h3_face_restore":
+                    try:
+                        value = max(0.0, min(1.0, float(value)))
+                    except (TypeError, ValueError):
+                        value = H3_DEFAULT_FACE_RESTORE
+                elif key == "h3_face_thresh":
+                    try:
+                        value = max(0.10, min(0.50, float(value)))
+                    except (TypeError, ValueError):
+                        value = H3_DEFAULT_FACE_THRESH
                 elif key == "qwen_resolution":
                     try:
                         value = int(value) if value is not None else QWEN_DEFAULT_RESOLUTION
@@ -5724,6 +6040,7 @@ class SingleSessionStore:
                     "qwen_turbo",
                     "h3_audio_enabled",
                     "h3_two_pass",
+                    "h3_face_fix",
                     "viewer_autorefresh",
                 ):
                     value = bool(value)
@@ -6369,6 +6686,9 @@ class SingleSessionJobManager:
         pass2_steps: int | float = H3_TURBO_PASS2_STEPS,
         pass2_denoise: float = H3_DEFAULT_PASS2_DENOISE,
         ref_image_size: str = "max",
+        face_fix: bool = H3_DEFAULT_FACE_FIX,
+        face_restore: float = H3_DEFAULT_FACE_RESTORE,
+        face_thresh: float = H3_DEFAULT_FACE_THRESH,
     ) -> tuple[str, str]:
         """Start MiniMax H3 video generation in a background thread."""
         norm_variant = _normalize_h3_variant(variant)
@@ -6404,6 +6724,9 @@ class SingleSessionJobManager:
             h3_pass2_steps=pass2_steps,
             h3_pass2_denoise=pass2_denoise,
             h3_ref_image_size=ref_image_size,
+            h3_face_fix=bool(face_fix),
+            h3_face_restore=face_restore,
+            h3_face_thresh=face_thresh,
             h3_duration=duration_s,
             h3_resolution=norm_res,
             h3_aspect=aspect_preset,
@@ -6445,6 +6768,9 @@ class SingleSessionJobManager:
                     pass2_steps=pass2_steps,
                     pass2_denoise=pass2_denoise,
                     ref_image_size=ref_image_size,
+                    face_fix=bool(face_fix),
+                    face_restore=face_restore,
+                    face_thresh=face_thresh,
                 )
                 for video_path, p_html, s_msg in gen:
                     media_changed = False
@@ -6477,6 +6803,76 @@ class SingleSessionJobManager:
                 self._finish_job(job_id, final_err=err)
 
         t = threading.Thread(target=_worker, name=f"h3-job-{job_id}", daemon=True)
+        with self._lock:
+            self._thread = t
+            cur_html, cur_status = self._progress_html, self._status_text
+        t.start()
+        return cur_html, cur_status
+
+    def start_h3_face_fix(
+        self,
+        start_image: Any,
+        ref_image: Any = None,
+        face_restore: float = H3_DEFAULT_FACE_RESTORE,
+        face_thresh: float = H3_DEFAULT_FACE_THRESH,
+    ) -> tuple[str, str]:
+        """Run Start-Frame Face-Fix on the latest generated H3 video in a background thread."""
+        job_id = self._begin_job("Face-Fix (Startbild-Gesichts-Lock)", "Starte Face-Fix...")
+        if job_id is None:
+            return self._busy_response()
+
+        self.store.update_settings(
+            h3_face_restore=face_restore,
+            h3_face_thresh=face_thresh,
+        )
+        snap = self.store.get_snapshot()
+        target_video = snap["outputs"].get("h3_video_path")
+        first_copy = _pil_from_any(start_image) or _pil_from_any(snap["inputs"].get("h3_image_path"))
+        ref_copy = _pil_from_any(ref_image)
+
+        def _worker() -> None:
+            err: Exception | None = None
+            try:
+                gen = run_h3_face_fix_existing(
+                    video_path=target_video,
+                    start_image=first_copy,
+                    ref_image=ref_copy,
+                    face_restore=face_restore,
+                    face_thresh=face_thresh,
+                    session_id=self.SESSION_KEY,
+                    progress=_noop_progress,
+                )
+                for video_path, p_html, s_msg in gen:
+                    media_changed = False
+                    out_updates: dict[str, Any] = {}
+                    if isinstance(video_path, str) and video_path and Path(video_path).is_file():
+                        ext = Path(video_path).suffix or ".mp4"
+                        saved_vid = self.store.save_result_file(
+                            f"h3_video_{job_id}{ext}",
+                            Path(video_path),
+                            cleanup_pattern="h3_video_*",
+                        )
+                        out_updates["h3_video_path"] = saved_vid
+                        media_changed = True
+                    if out_updates:
+                        self.store.update_outputs(
+                            persist=True,
+                            progress_html=p_html,
+                            status_text=s_msg,
+                            **out_updates,
+                        )
+                    with self._lock:
+                        self._progress_html = p_html
+                        self._status_text = s_msg
+                        self._status_rev += 1
+                        if media_changed:
+                            self._media_rev += 1
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
+                self._finish_job(job_id, final_err=err)
+
+        t = threading.Thread(target=_worker, name=f"h3-ff-job-{job_id}", daemon=True)
         with self._lock:
             self._thread = t
             cur_html, cur_status = self._progress_html, self._status_text
@@ -6762,7 +7158,7 @@ def _on_viewer_load_refresh(
 def _build_studio_load_tuple(
     snap: dict[str, Any], live: dict[str, Any]
 ) -> tuple[Any, ...]:
-    """Assemble the complete 73-item UI restore tuple for demo.load and session reset."""
+    """Assemble the complete 77-item UI restore tuple for demo.load and session reset."""
     s = snap["settings"]
     inp = snap["inputs"]
     out = snap["outputs"]
@@ -6862,6 +7258,10 @@ def _build_studio_load_tuple(
         gr.update(value=s["h3_pass2_steps"]),
         gr.update(value=s["h3_pass2_denoise"]),
         gr.update(value=s["h3_ref_image_size"]),
+        gr.update(value=bool(s["h3_face_fix"])),
+        gr.update(value=s["h3_face_restore"]),
+        gr.update(value=s["h3_face_thresh"]),
+        gr.update(visible=is_h3),
         gr.update(value=s["viewer_filter"]),
         gr.update(value=s["viewer_limit"]),
         gr.update(value=bool(s["viewer_autorefresh"])),
@@ -6998,6 +7398,11 @@ def _on_start_h3_i2v(*args: Any) -> tuple[str, str, dict[str, int]]:
 
 def _on_start_h3_enhance(*args: Any) -> tuple[str, str, dict[str, int]]:
     p_html, s_msg = _JOB_MANAGER.start_h3_enhance(*args)
+    return p_html, s_msg, _sync_state_from_job_manager()
+
+
+def _on_start_h3_face_fix(*args: Any) -> tuple[str, str, dict[str, int]]:
+    p_html, s_msg = _JOB_MANAGER.start_h3_face_fix(*args)
     return p_html, s_msg, _sync_state_from_job_manager()
 
 
@@ -7405,6 +7810,10 @@ def build_ui() -> gr.Blocks:
                                     label="✨ 2-Pass 3D-Latent-Upscaler (schärfere Gesichter)",
                                     value=bool(init_s["h3_two_pass"]),
                                 )
+                                h3_face_fix_in = gr.Checkbox(
+                                    label="👤 Gesicht(er) aus Startbild fixieren (Face-Fix)",
+                                    value=bool(init_s["h3_face_fix"]),
+                                )
                             h3_cond_mode_in = gr.Dropdown(
                                 label="Conditioning / Identitäts-Anker",
                                 choices=H3_COND_MODE_CHOICES,
@@ -7547,6 +7956,21 @@ def build_ui() -> gr.Blocks:
                                         choices=H3_REF_SIZE_CHOICES,
                                         value=init_s["h3_ref_image_size"],
                                     )
+                                with gr.Row():
+                                    h3_face_restore_in = gr.Slider(
+                                        label="Face-Fix GFPGAN-Stärke",
+                                        minimum=0.0,
+                                        maximum=1.0,
+                                        step=0.05,
+                                        value=init_s["h3_face_restore"],
+                                    )
+                                    h3_face_thresh_in = gr.Slider(
+                                        label="Face-Fix Match-Schwelle (Multi-Personen-Schutz)",
+                                        minimum=0.10,
+                                        maximum=0.50,
+                                        step=0.02,
+                                        value=init_s["h3_face_thresh"],
+                                    )
                             gr.Markdown(
                                 "### ④ Generieren",
                                 elem_classes=["studio-section-title"],
@@ -7590,6 +8014,11 @@ def build_ui() -> gr.Blocks:
                         video_out = gr.Video(
                             label="Generiertes Video (H.264 MP4)",
                             height=480,
+                            visible=init_is_h3,
+                        )
+                        h3_apply_face_fix_btn = gr.Button(
+                            "👤 Face-Fix jetzt auf aktuelles Video anwenden",
+                            variant="secondary",
                             visible=init_is_h3,
                         )
                         send_to_video_btn = gr.Button(
@@ -7746,6 +8175,9 @@ def build_ui() -> gr.Blocks:
         _bind_scalar_setting(h3_pass2_steps_in, "h3_pass2_steps")
         _bind_scalar_setting(h3_pass2_denoise_in, "h3_pass2_denoise")
         _bind_scalar_setting(h3_ref_image_size_in, "h3_ref_image_size")
+        _bind_scalar_setting(h3_face_fix_in, "h3_face_fix")
+        _bind_scalar_setting(h3_face_restore_in, "h3_face_restore")
+        _bind_scalar_setting(h3_face_thresh_in, "h3_face_thresh")
         _bind_scalar_setting(viewer_filter_in, "viewer_filter", use_blur=True)
 
         # --- Image & Bulk input persistence (never .change!) ---
@@ -7882,6 +8314,7 @@ def build_ui() -> gr.Blocks:
                 qwen_mask_preview_out,
                 send_to_video_btn,
                 video_out,
+                h3_apply_face_fix_btn,
                 active_model_state,
                 status_out,
             ],
@@ -8138,6 +8571,7 @@ def build_ui() -> gr.Blocks:
                 qwen_mask_preview_out,
                 send_to_video_btn,
                 video_out,
+                h3_apply_face_fix_btn,
                 active_model_state,
                 status_out,
             ],
@@ -8180,6 +8614,20 @@ def build_ui() -> gr.Blocks:
                 h3_pass2_steps_in,
                 h3_pass2_denoise_in,
                 h3_ref_image_size_in,
+                h3_face_fix_in,
+                h3_face_restore_in,
+                h3_face_thresh_in,
+            ],
+            outputs=[progress_html_out, status_out, client_sync_state],
+            queue=False,
+        )
+        h3_apply_face_fix_btn.click(
+            fn=_on_start_h3_face_fix,
+            inputs=[
+                h3_image_in,
+                h3_ref_image_in,
+                h3_face_restore_in,
+                h3_face_thresh_in,
             ],
             outputs=[progress_html_out, status_out, client_sync_state],
             queue=False,
@@ -8281,6 +8729,10 @@ def build_ui() -> gr.Blocks:
             h3_pass2_steps_in,
             h3_pass2_denoise_in,
             h3_ref_image_size_in,
+            h3_face_fix_in,
+            h3_face_restore_in,
+            h3_face_thresh_in,
+            h3_apply_face_fix_btn,
             viewer_filter_in,
             viewer_limit_in,
             viewer_autorefresh_in,

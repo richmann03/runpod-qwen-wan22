@@ -551,6 +551,7 @@ class StaticHygieneTests(unittest.TestCase):
             "qwen_mode_in",
             "h3_audio_enabled_in",
             "h3_two_pass_in",
+            "h3_face_fix_in",
             "h3_cond_mode_in",
             "qwen_image_in",
             "qwen_ref_image_in",
@@ -583,6 +584,7 @@ class StaticHygieneTests(unittest.TestCase):
         self.assertNotIn(b"\r", raw, "docker/boot.sh contains CRLF line endings!")
         self.assertIn(b"UI_STATE_DIR", raw)
         self.assertIn(b"latent_upscale_models", raw)
+        self.assertIn(b"face_fix", raw)
 
 
 class H3TextEncoderSelectionTests(unittest.TestCase):
@@ -1151,6 +1153,224 @@ class H3TwoPassAndRef2VATests(unittest.TestCase):
                 break
         self.assertIsNotNone(outputs_len)
         self.assertEqual(len(APP.on_studio_load()), outputs_len)
+
+
+_HAS_NUMPY = importlib.util.find_spec("numpy") is not None
+
+
+class FaceFixTests(unittest.TestCase):
+    def _load_face_fix(self):
+        ff_path = REPO_ROOT / "webui" / "face_fix.py"
+        spec = importlib.util.spec_from_file_location("face_fix_unit_test", ff_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["face_fix_unit_test"] = module
+        spec.loader.exec_module(module)
+        return module
+
+    def _load_download_models(self):
+        dl_path = REPO_ROOT / "docker" / "download_models.py"
+        spec = importlib.util.spec_from_file_location("download_models_ff_test", dl_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def _basis_vec(self, *components: tuple[int, float]):
+        import numpy as np
+
+        v = np.zeros(512, dtype=np.float32)
+        for idx, val in components:
+            v[idx] = val
+        return v / float(np.linalg.norm(v))
+
+    def test_download_models_includes_all_face_fix_onnx_models(self) -> None:
+        dl = self._load_download_models()
+        expected = {
+            "det_10g.onnx": 16923827,
+            "w600k_r50.onnx": 174383860,
+            "inswapper_128.onnx": 554253681,
+            "GFPGANv1.4.onnx": 340256686,
+        }
+        listed_files = {entry[1] for entry in dl.HF_ASSETS_FACE_FIX}
+        for name, size in expected.items():
+            self.assertEqual(dl.KNOWN_SIZES.get(name), size)
+            self.assertIn(name, listed_files)
+
+    @unittest.skipUnless(_HAS_NUMPY, "numpy not installed in local Windows environment")
+    def test_umeyama_similarity_transform_exact_recovery(self) -> None:
+        import numpy as np
+
+        ff = self._load_face_fix()
+        src = ff.ARCFACE_DST_112.copy()
+        angle = np.deg2rad(18.0)
+        scale = 1.65
+        rot = np.array(
+            [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]],
+            dtype=np.float64,
+        )
+        t = np.array([27.5, -14.0], dtype=np.float64)
+        dst = (scale * (src @ rot.T) + t).astype(np.float32)
+
+        mat = ff.estimate_similarity_transform(src, dst)
+        ones = np.ones((src.shape[0], 1), dtype=np.float32)
+        proj = np.hstack([src, ones]) @ mat.T
+        np.testing.assert_allclose(proj, dst, atol=1e-3)
+
+    @unittest.skipUnless(_HAS_NUMPY, "numpy not installed in local Windows environment")
+    def test_tracker_ignores_newly_entering_stranger(self) -> None:
+        import numpy as np
+
+        ff = self._load_face_fix()
+        emb_woman = self._basis_vec((0, 1.0))
+        emb_man = self._basis_vec((1, 1.0))
+        kps_a = ff.ARCFACE_DST_112.copy()
+        kps_b = ff.ARCFACE_DST_112.copy() + 200.0
+
+        start = [
+            ff.DetectedFace(
+                bbox=np.array([100, 100, 220, 220], dtype=np.float32),
+                score=0.95,
+                kps=kps_a,
+                emb=emb_woman,
+            )
+        ]
+        tracker = ff.FaceIdentityTracker.from_detections(
+            start,
+            (720, 960),
+            compute_latent=lambda e: e.reshape(1, -1).copy(),
+            match_thresh=0.22,
+        )
+        frame_dets = [
+            ff.DetectedFace(
+                bbox=np.array([105, 105, 225, 225], dtype=np.float32),
+                score=0.92,
+                kps=kps_a + 5.0,
+                emb=self._basis_vec((0, 0.85), (2, 0.52)),
+            ),
+            ff.DetectedFace(
+                bbox=np.array([350, 100, 470, 220], dtype=np.float32),
+                score=0.94,
+                kps=kps_b,
+                emb=emb_man,
+            ),
+        ]
+        matches = tracker.match_frame(frame_dets, (960, 720))
+        self.assertEqual(len(matches), 1)
+        src, det, _smooth_kps = matches[0]
+        self.assertEqual(src.idx, 0)
+        self.assertIs(det, frame_dets[0])
+
+    @unittest.skipUnless(_HAS_NUMPY, "numpy not installed in local Windows environment")
+    def test_tracker_one_to_one_multi_person_and_ref_upgrade(self) -> None:
+        import numpy as np
+
+        ff = self._load_face_fix()
+        emb_left = self._basis_vec((0, 1.0))
+        emb_right = self._basis_vec((1, 1.0))
+        emb_ref_right = self._basis_vec((1, 0.90), (2, 0.435))
+        kps_l = ff.ARCFACE_DST_112.copy()
+        kps_r = ff.ARCFACE_DST_112.copy() + np.array([300.0, 0.0], dtype=np.float32)
+
+        start = [
+            ff.DetectedFace(
+                bbox=np.array([50, 100, 170, 220], dtype=np.float32),
+                score=0.95,
+                kps=kps_l,
+                emb=emb_left,
+            ),
+            ff.DetectedFace(
+                bbox=np.array([350, 100, 470, 220], dtype=np.float32),
+                score=0.95,
+                kps=kps_r,
+                emb=emb_right,
+            ),
+        ]
+        ref_face = ff.DetectedFace(
+            bbox=np.array([0, 0, 200, 200], dtype=np.float32),
+            score=0.99,
+            kps=kps_r,
+            emb=emb_ref_right,
+        )
+        tracker = ff.FaceIdentityTracker.from_detections(
+            start,
+            (720, 960),
+            compute_latent=lambda e: (e * 2.0).reshape(1, -1).copy(),
+            ref_face=ref_face,
+            match_thresh=0.22,
+        )
+        # Right identity (idx=1) should have received the close-up ref latent; left (idx=0) stays untouched
+        np.testing.assert_allclose(tracker.identities[0].swap_latent[0], emb_left * 2.0, atol=1e-5)
+        np.testing.assert_allclose(tracker.identities[1].swap_latent[0], emb_ref_right * 2.0, atol=1e-5)
+
+        frame_dets = [
+            ff.DetectedFace(
+                bbox=np.array([55, 105, 175, 225], dtype=np.float32),
+                score=0.90,
+                kps=kps_l,
+                emb=self._basis_vec((0, 0.8), (3, 0.6)),
+            ),
+            ff.DetectedFace(
+                bbox=np.array([355, 105, 475, 225], dtype=np.float32),
+                score=0.91,
+                kps=kps_r,
+                emb=self._basis_vec((1, 0.78), (4, 0.62)),
+            ),
+        ]
+        matches = tracker.match_frame(frame_dets, (960, 720))
+        self.assertEqual(len(matches), 2)
+        mapping = {src.idx: det for src, det, _kps in matches}
+        self.assertIs(mapping[0], frame_dets[0])
+        self.assertIs(mapping[1], frame_dets[1])
+
+    @unittest.skipUnless(_HAS_NUMPY, "numpy not installed in local Windows environment")
+    def test_apply_face_fix_errors_cleanly_when_models_missing(self) -> None:
+        ff = self._load_face_fix()
+        with tempfile.TemporaryDirectory() as tmp:
+            in_mp4 = Path(tmp) / "in.mp4"
+            in_mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+            out_mp4 = Path(tmp) / "out.mp4"
+            empty_models = Path(tmp) / "empty_models"
+            empty_models.mkdir()
+            with self.assertRaises(RuntimeError) as ctx:
+                ff.apply_face_fix_to_video(
+                    in_mp4, out_mp4, _make_rgb(), models_dir=empty_models
+                )
+            self.assertIn("inswapper_128.onnx", str(ctx.exception))
+
+    def test_job_manager_start_h3_face_fix_persists_video_and_bumps_rev(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "ui_state"
+            store = APP.SingleSessionStore(state_dir)
+            mgr = APP.SingleSessionJobManager(store)
+            orig_store, orig_mgr = APP._SESSION_STORE, APP._JOB_MANAGER
+            APP._SESSION_STORE, APP._JOB_MANAGER = store, mgr
+            try:
+                fixed_mp4 = Path(tmp) / "fixed.mp4"
+                fixed_mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42fixed")
+
+                def fake_ff(**_kwargs):
+                    yield (
+                        str(fixed_mp4),
+                        APP.render_progress_html("Face-Fix", "Fertig", 100.0, state="done"),
+                        "OK (Face-Fix)",
+                    )
+
+                with mock.patch.object(APP, "run_h3_face_fix_existing", side_effect=fake_ff):
+                    mgr.start_h3_face_fix(_make_rgb(), None, 0.80, 0.24)
+                    self.assertTrue(mgr.wait_for_idle(timeout=5.0))
+
+                live = mgr.get_live_state()
+                self.assertGreaterEqual(live["media_rev"], 1)
+                saved = store.get_snapshot()["outputs"]["h3_video_path"]
+                self.assertIsNotNone(saved)
+                assert saved is not None
+                self.assertTrue(Path(saved).is_file())
+                self.assertEqual(store.get_snapshot()["settings"]["h3_face_restore"], 0.80)
+                self.assertEqual(store.get_snapshot()["settings"]["h3_face_thresh"], 0.24)
+            finally:
+                mgr.wait_for_idle(timeout=3.0)
+                APP._SESSION_STORE, APP._JOB_MANAGER = orig_store, orig_mgr
 
 
 if __name__ == "__main__":

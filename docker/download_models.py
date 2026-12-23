@@ -22,6 +22,10 @@ KNOWN_SIZES: dict[str, int] = {
     "minimax_h3_video_vae_fp16.safetensors": 5207808496,
     "minimax_h3_audio_vae_fp32.safetensors": 605254808,
     "minimax_h3_latent_upscaler_3d_v1_bf16.safetensors": 690592992,
+    "det_10g.onnx": 16923827,
+    "w600k_r50.onnx": 174383860,
+    "inswapper_128.onnx": 554253681,
+    "GFPGANv1.4.onnx": 340256686,
 }
 
 HF_ASSETS_QWEN: list[tuple[str, str, str, str]] = [
@@ -106,6 +110,13 @@ HF_ASSETS_H3_RAW: list[tuple[str, str, str, str]] = [
         "diffusion_models/10Eros_Max_raw_v1.0_ref2va_int8.safetensors",
         "",
     ),
+]
+
+HF_ASSETS_FACE_FIX: list[tuple[str, str, str, str]] = [
+    ("Aitrepreneur/insightface", "det_10g.onnx", "face_fix/det_10g.onnx", ""),
+    ("Aitrepreneur/insightface", "w600k_r50.onnx", "face_fix/w600k_r50.onnx", ""),
+    ("Aitrepreneur/insightface", "inswapper_128.onnx", "face_fix/inswapper_128.onnx", ""),
+    ("Neus/GFPGANv1.4", "GFPGANv1.4.onnx", "face_fix/GFPGANv1.4.onnx", ""),
 ]
 
 
@@ -228,6 +239,7 @@ def main() -> int:
         "vae",
         "loras",
         "latent_upscale_models",
+        "face_fix",
     ):
         (MODELS_DIR / sub).mkdir(parents=True, exist_ok=True)
     DL_TMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -241,6 +253,8 @@ def main() -> int:
         hf_jobs.extend(HF_ASSETS_H3)
         if is_enabled("DOWNLOAD_H3_RAW", "1"):
             hf_jobs.extend(HF_ASSETS_H3_RAW)
+    if is_enabled("DOWNLOAD_FACE_FIX", "1"):
+        hf_jobs.extend(HF_ASSETS_FACE_FIX)
 
     for repo_id, wanted, rel_dest, hint in hf_jobs:
         download_hf_file(repo_id, wanted, MODELS_DIR / rel_dest, hint)
