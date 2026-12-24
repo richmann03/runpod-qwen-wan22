@@ -54,6 +54,13 @@ GRADIO_PORT = int(os.environ.get("GRADIO_PORT", "7860"))
 GENERATION_TIMEOUT_S = float(os.environ.get("GENERATION_TIMEOUT_S", "2400"))
 STUDIO_SYNC_INTERVAL_S = 1.5
 QWEN_MASK_SYNC_BTN_ID = "qwen-mask-sync-btn"
+OUTPUT_VIEWER_HOST_ID = "output-zoom-viewer-host"
+OUTPUT_VIEWER_SRC_IMG_ID = "viewer-src-img"
+OUTPUT_VIEWER_PREV_BTN_ID = "viewer-prev-btn"
+OUTPUT_VIEWER_NEXT_BTN_ID = "viewer-next-btn"
+OUTPUT_VIEWER_DELETE_EXEC_BTN_ID = "viewer-delete-exec-btn"
+OUTPUT_VIEWER_FS_ENTER_LABEL = "⛶ Vollbild"
+OUTPUT_VIEWER_FS_EXIT_LABEL = "✕ Vollbild (Esc)"
 
 
 def _default_ui_state_dir() -> Path:
@@ -244,6 +251,69 @@ html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
   padding: 12px 16px; background: var(--background-fill-primary, #0b0f19); }
 .qmp-root.qmp-fullscreen .qmp-hint { display: block; }
 .qmp-root.qmp-fullscreen .qmp-stage { flex: 1 1 auto; height: auto; min-height: 0; }
+.ozv-src-bridge { position: fixed !important; left: -99999px !important; top: 0 !important; width: 1px !important;
+  height: 1px !important; opacity: 0 !important; pointer-events: none !important; overflow: hidden !important; }
+#viewer-gallery { display: flex !important; flex-direction: column !important; }
+#viewer-gallery .grid-wrap, #viewer-gallery [class*="grid-wrap"] {
+  overflow-y: auto !important; overflow-x: hidden !important; max-height: 600px !important; min-height: 220px !important;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 4px; }
+#viewer-gallery .grid-container { overflow: visible !important; height: auto !important; }
+#viewer-gallery .thumbnail-item.ozv-thumb-active, #viewer-gallery button.thumbnail-item.ozv-thumb-active {
+  outline: 3px solid var(--color-accent, #f97316) !important; outline-offset: -2px !important;
+  box-shadow: 0 0 0 2px rgba(249,115,22,0.35) !important; }
+#output-zoom-viewer-host { padding: 0 !important; min-height: 0 !important; }
+html.ozv-fs-open, body.ozv-fs-open { overflow: hidden !important; }
+.ozv-root { display: flex; flex-direction: column; gap: 6px; width: 100%; box-sizing: border-box;
+  font-family: var(--font, ui-sans-serif, system-ui, sans-serif); color: var(--body-text-color, #e5e7eb); }
+.ozv-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.ozv-group { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.ozv-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 10px;
+  border-radius: 8px; border: 1px solid var(--border-color-primary, #475569);
+  background: var(--button-secondary-background-fill, #1f2937); color: inherit; cursor: pointer;
+  font-size: 0.88rem; line-height: 1.2; text-decoration: none; user-select: none; white-space: nowrap; }
+.ozv-btn:hover:not(:disabled) { filter: brightness(1.15); }
+.ozv-btn:disabled, .ozv-btn[aria-disabled="true"] { opacity: 0.42; cursor: not-allowed; pointer-events: none; }
+.ozv-counter { min-width: 56px; text-align: center; font-size: 0.86rem; font-variant-numeric: tabular-nums;
+  padding: 0 4px; opacity: 0.92; }
+.ozv-zoom-val { min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
+.ozv-primary { background: var(--button-primary-background-fill, #f97316);
+  color: var(--button-primary-text-color, #fff); border-color: transparent; }
+.ozv-danger { border-color: rgba(239,68,68,0.55); color: #fca5a5; }
+.ozv-danger.ozv-armed { background: #dc2626; border-color: #ef4444; color: #fff; font-weight: 700; }
+.ozv-download { color: inherit; }
+.ozv-stage { position: relative; width: 100%; height: 480px; border-radius: 8px; overflow: hidden;
+  border: 1px solid var(--border-color-primary, #334155);
+  background: repeating-conic-gradient(#1f2430 0% 25%, #181c26 0% 50%) 50% / 24px 24px;
+  user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+.ozv-stage.ozv-zoomed { touch-action: none; }
+.ozv-stage.ozv-can-pan { cursor: grab; }
+.ozv-stage.ozv-panning { cursor: grabbing; touch-action: none; }
+.ozv-img { position: absolute; top: 0; left: 0; transform-origin: 0 0; max-width: none !important;
+  max-height: none !important; will-change: transform; pointer-events: none;
+  user-select: none; -webkit-user-drag: none; display: none; }
+.ozv-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 18px; pointer-events: none; opacity: 0.78; font-size: 0.92rem; }
+.ozv-nav-edge { position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
+  width: 38px; height: 64px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(15,23,42,0.52); color: #f8fafc; font-size: 1.25rem; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+.ozv-nav-edge:hover:not(:disabled) { background: rgba(15,23,42,0.82); }
+.ozv-nav-edge:disabled { opacity: 0.2; cursor: not-allowed; }
+.ozv-nav-prev { left: 8px; }
+.ozv-nav-next { right: 8px; }
+.ozv-scroll-x, .ozv-scroll-y { position: absolute; pointer-events: none; z-index: 3; display: none;
+  border-radius: 999px; background: rgba(15,23,42,0.45); }
+.ozv-scroll-x { left: 10px; right: 10px; bottom: 5px; height: 5px; }
+.ozv-scroll-y { top: 10px; bottom: 10px; right: 5px; width: 5px; }
+.ozv-scroll-thumb { position: absolute; border-radius: 999px; background: rgba(248,250,252,0.68); }
+.ozv-scroll-x .ozv-scroll-thumb { top: 0; bottom: 0; left: 0; width: 30%; }
+.ozv-scroll-y .ozv-scroll-thumb { left: 0; right: 0; top: 0; height: 30%; }
+.ozv-caption { display: none; font-size: 0.86rem; opacity: 0.9; text-align: center;
+  padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ozv-root.ozv-fullscreen { position: fixed; inset: 0; z-index: 2147483001; width: 100vw; height: 100dvh;
+  padding: 12px 16px; background: rgba(9, 13, 22, 0.97); }
+.ozv-root.ozv-fullscreen .ozv-stage { flex: 1 1 auto; height: auto; min-height: 0; touch-action: none; }
+.ozv-root.ozv-fullscreen .ozv-caption { display: block; }
 @media (min-width: 960px) {
   .gradio-container { max-width: 1480px !important; margin: 0 auto !important; }
   #studio-results-col { position: sticky; top: 10px; align-self: flex-start; }
@@ -260,7 +330,12 @@ html.qmp-fs-open, body.qmp-fs-open { overflow: hidden !important; }
   .qmp-stage { height: 340px; }
   .qmp-btn { min-height: 38px; padding: 6px 10px; font-size: 0.84rem; }
   .qmp-size-input { width: 110px; }
+  #viewer-gallery { height: auto !important; max-height: none !important; }
+  #viewer-gallery .grid-wrap, #viewer-gallery [class*="grid-wrap"] { max-height: 46vh !important; }
   #viewer-gallery .grid-container { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .ozv-stage { height: 48vh; min-height: 280px; }
+  .ozv-btn { min-height: 38px; padding: 6px 9px; font-size: 0.84rem; }
+  .viewer-action-row button { min-height: 44px; }
 }
 """
 
@@ -830,6 +905,691 @@ STUDIO_WAKELOCK_INIT_JS = """
 }
 """.strip()
 
+_OUTPUT_VIEWER_BOOTSTRAP = """
+(() => {
+  if (window.__outputZoomViewer) { window.__outputZoomViewer.attach(); return; }
+  const HOST_ID = __OZV_HOST_ID__;
+  const SRC_IMG_ID = __OZV_SRC_IMG_ID__;
+  const PREV_BTN_ID = __OZV_PREV_BTN_ID__;
+  const NEXT_BTN_ID = __OZV_NEXT_BTN_ID__;
+  const DEL_EXEC_BTN_ID = __OZV_DEL_EXEC_BTN_ID__;
+  const ENTER = __OZV_ENTER__;
+  const EXIT = __OZV_EXIT__;
+  const MIN_ZOOM = 1;
+  const BASE_MAX_ZOOM = 12;
+
+  const S = {
+    root: null, stage: null, img: null, empty: null, ro: null, mo: null, moTarget: null,
+    scrollX: null, scrollXThumb: null, scrollY: null, scrollYThumb: null,
+    prevBtn: null, nextBtn: null, edgePrevBtn: null, edgeNextBtn: null,
+    counterEl: null, zoomOutBtn: null, zoomResetBtn: null, zoomInBtn: null,
+    oneToOneBtn: null, fsBtn: null, dlLink: null, delBtn: null, captionEl: null,
+    zoom: 1, panX: 0, panY: 0, natW: 0, natH: 0, baseS: 1,
+    fullscreen: false, hovering: false, panning: false, panStart: null, pointerId: null,
+    touches: new Map(), pinch: null, hadMultiTouch: false, swipeStart: null,
+    lastTapTime: 0, lastTapX: 0, lastTapY: 0,
+    currentPath: "", loadedUrl: "", lastPayload: null, directDelete: false,
+    delArmed: false, delArmTimer: 0, raf: 0,
+  };
+
+  function findById(id) {
+    let el = document.getElementById(id);
+    if (!el) {
+      const ga = document.querySelector("gradio-app");
+      if (ga && ga.shadowRoot) el = ga.shadowRoot.getElementById(id);
+    }
+    return el;
+  }
+  function clickHiddenBtn(id) {
+    const wrap = findById(id);
+    const btn = wrap ? (wrap.tagName === "BUTTON" ? wrap : wrap.querySelector("button") || wrap) : null;
+    if (btn && !btn.disabled) btn.click();
+  }
+  function makeEl(tag, cls, attrs) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function isValidUrl(u) {
+    if (!u || typeof u !== "string") return false;
+    const s = u.trim();
+    if (!s || s.startsWith("data:image/svg")) return false;
+    return s.startsWith("http://") || s.startsWith("https://") || s.startsWith("/") || s.startsWith("data:") || s.startsWith("blob:");
+  }
+  function getGalleryThumbUrl(idx) {
+    const gal = findById("viewer-gallery");
+    if (!gal || typeof idx !== "number" || idx < 0) return "";
+    const imgs = gal.querySelectorAll(".thumbnail-item img, .grid-container img");
+    const im = imgs[idx];
+    if (!im) return "";
+    const u = im.currentSrc || im.getAttribute("src") || "";
+    return isValidUrl(u) ? u : "";
+  }
+  function resolveUrl(imgData, payload) {
+    if (imgData && typeof imgData === "object" && isValidUrl(imgData.url)) return imgData.url;
+    if (typeof imgData === "string" && isValidUrl(imgData)) return imgData;
+    const bridge = findById(SRC_IMG_ID);
+    if (bridge) {
+      const im = bridge.querySelector("img");
+      if (im) {
+        const u = im.currentSrc || im.getAttribute("src") || "";
+        if (isValidUrl(u)) return u;
+      }
+    }
+    if (payload && typeof payload.index === "number") {
+      return getGalleryThumbUrl(payload.index);
+    }
+    return "";
+  }
+  function getMaxZoom() {
+    if (!S.natW || !S.natH || !S.baseS) return BASE_MAX_ZOOM;
+    return Math.max(BASE_MAX_ZOOM, Math.ceil(6 / Math.max(0.05, S.baseS)));
+  }
+  function computeFit() {
+    if (!S.stage) return { w: 1, h: 1, baseS: 1, s: 1, dw: 0, dh: 0 };
+    const w = Math.max(1, S.stage.clientWidth);
+    const h = Math.max(1, S.stage.clientHeight);
+    if (!S.natW || !S.natH) return { w, h, baseS: 1, s: 1, dw: 0, dh: 0 };
+    const baseS = Math.min(w / S.natW, h / S.natH);
+    const s = baseS * S.zoom;
+    return { w, h, baseS, s, dw: S.natW * s, dh: S.natH * s };
+  }
+  function clampPan(f) {
+    if (!S.natW || !S.natH) { S.panX = 0; S.panY = 0; return; }
+    const maxPanX = Math.max(0, (f.dw - f.w) / (2 * f.s));
+    const maxPanY = Math.max(0, (f.dh - f.h) / (2 * f.s));
+    S.panX = Math.max(-maxPanX, Math.min(maxPanX, S.panX));
+    S.panY = Math.max(-maxPanY, Math.min(maxPanY, S.panY));
+  }
+  function disarmDelete() {
+    if (S.delArmTimer) { clearTimeout(S.delArmTimer); S.delArmTimer = 0; }
+    S.delArmed = false;
+    if (S.delBtn) {
+      S.delBtn.classList.remove("ozv-armed");
+      S.delBtn.textContent = "🗑";
+      S.delBtn.title = S.directDelete
+        ? "Bild sofort endgültig löschen"
+        : "Löschen (2× klicken zum Bestätigen)";
+    }
+  }
+  function armOrDelete() {
+    if (!S.currentPath) return;
+    if (S.directDelete || S.delArmed) {
+      disarmDelete();
+      clickHiddenBtn(DEL_EXEC_BTN_ID);
+      return;
+    }
+    S.delArmed = true;
+    if (S.delBtn) {
+      S.delBtn.classList.add("ozv-armed");
+      S.delBtn.textContent = "⚠️ Löschen?";
+      S.delBtn.title = "Erneut klicken, um endgültig zu löschen";
+    }
+    S.delArmTimer = setTimeout(disarmDelete, 4000);
+  }
+  function requestRender() {
+    if (S.raf) return;
+    S.raf = requestAnimationFrame(render);
+  }
+  function render() {
+    S.raf = 0;
+    if (!S.root || !S.stage || !S.stage.isConnected) return;
+    const hasImg = !!(S.loadedUrl && S.natW && S.natH);
+    if (S.empty) S.empty.style.display = hasImg ? "none" : "flex";
+    if (S.img) S.img.style.display = hasImg ? "block" : "none";
+    const f = computeFit();
+    S.baseS = f.baseS;
+    if (hasImg) {
+      clampPan(f);
+      const x = f.w / 2 - (S.natW / 2 - S.panX) * f.s;
+      const y = f.h / 2 - (S.natH / 2 - S.panY) * f.s;
+      S.img.style.width = S.natW + "px";
+      S.img.style.height = S.natH + "px";
+      S.img.style.transform = "translate3d(" + x.toFixed(2) + "px," + y.toFixed(2) + "px,0) scale(" + f.s.toFixed(5) + ")";
+      const showX = f.dw > f.w + 1;
+      const showY = f.dh > f.h + 1;
+      if (S.scrollX && S.scrollXThumb) {
+        S.scrollX.style.display = showX ? "block" : "none";
+        if (showX) {
+          const frac = Math.min(1, f.w / f.dw);
+          const pos = Math.max(0, Math.min(1, (-x) / Math.max(1, f.dw - f.w)));
+          S.scrollXThumb.style.width = (frac * 100).toFixed(2) + "%";
+          S.scrollXThumb.style.left = (pos * (1 - frac) * 100).toFixed(2) + "%";
+        }
+      }
+      if (S.scrollY && S.scrollYThumb) {
+        S.scrollY.style.display = showY ? "block" : "none";
+        if (showY) {
+          const frac = Math.min(1, f.h / f.dh);
+          const pos = Math.max(0, Math.min(1, (-y) / Math.max(1, f.dh - f.h)));
+          S.scrollYThumb.style.height = (frac * 100).toFixed(2) + "%";
+          S.scrollYThumb.style.top = (pos * (1 - frac) * 100).toFixed(2) + "%";
+        }
+      }
+    } else {
+      if (S.scrollX) S.scrollX.style.display = "none";
+      if (S.scrollY) S.scrollY.style.display = "none";
+    }
+    const zoomed = hasImg && S.zoom > 1.005;
+    S.stage.classList.toggle("ozv-zoomed", zoomed);
+    S.stage.classList.toggle("ozv-can-pan", zoomed && !S.panning);
+    S.stage.classList.toggle("ozv-panning", S.panning);
+    if (S.zoomResetBtn) S.zoomResetBtn.textContent = Math.round(S.zoom * 100) + "%";
+    if (S.oneToOneBtn && hasImg) {
+      const target1 = 1 / Math.max(0.01, S.baseS);
+      S.oneToOneBtn.classList.toggle("ozv-primary", Math.abs(S.zoom - target1) < 0.08 && target1 > 1.05);
+    }
+  }
+  function zoomTo(nextZoom, cxCss, cyCss) {
+    if (!S.natW || !S.natH || !S.stage) return;
+    const f = computeFit();
+    const maxZ = getMaxZoom();
+    const clamped = Math.max(MIN_ZOOM, Math.min(maxZ, nextZoom));
+    if (clamped <= 1.004) {
+      S.zoom = 1; S.panX = 0; S.panY = 0;
+    } else {
+      const imgX = (cxCss - (f.w / 2 - (S.natW / 2 - S.panX) * f.s)) / f.s;
+      const imgY = (cyCss - (f.h / 2 - (S.natH / 2 - S.panY) * f.s)) / f.s;
+      const newS = f.baseS * clamped;
+      S.zoom = clamped;
+      S.panX = (cxCss - f.w / 2) / newS - (imgX - S.natW / 2);
+      S.panY = (cyCss - f.h / 2) / newS - (imgY - S.natH / 2);
+      clampPan({ w: f.w, h: f.h, baseS: f.baseS, s: newS, dw: S.natW * newS, dh: S.natH * newS });
+    }
+    requestRender();
+  }
+  function zoomAt(factor, cxCss, cyCss) {
+    zoomTo(S.zoom * factor, cxCss, cyCss);
+  }
+  function resetZoom() {
+    S.zoom = 1; S.panX = 0; S.panY = 0;
+    requestRender();
+  }
+  function toggleOneToOne(cxCss, cyCss) {
+    if (!S.natW || !S.natH || !S.stage) return;
+    const f = computeFit();
+    const cx = typeof cxCss === "number" ? cxCss : f.w / 2;
+    const cy = typeof cyCss === "number" ? cyCss : f.h / 2;
+    const oneToOne = 1 / Math.max(0.01, f.baseS);
+    if (S.zoom > 1.05 && Math.abs(S.zoom - oneToOne) < 0.12) {
+      resetZoom();
+    } else {
+      const target = oneToOne > 1.05 ? oneToOne : 2.5;
+      zoomTo(Math.min(getMaxZoom(), target), cx, cy);
+    }
+  }
+  function toggleDoubleTapZoom(cxCss, cyCss) {
+    if (!S.natW || !S.natH) return;
+    if (S.zoom > 1.08) {
+      resetZoom();
+      return;
+    }
+    const f = computeFit();
+    const target = Math.max(2.5, Math.min(getMaxZoom(), 1 / Math.max(0.01, f.baseS)));
+    zoomTo(target, cxCss, cyCss);
+  }
+  function getPinch() {
+    const pts = Array.from(S.touches.values());
+    if (pts.length < 2) return null;
+    const a = pts[0], b = pts[1];
+    return {
+      dist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+    };
+  }
+  function onWheel(e) {
+    if (!S.natW || !S.natH) return;
+    e.preventDefault();
+    const r = S.stage.getBoundingClientRect();
+    const cx = e.clientX - r.left;
+    const cy = e.clientY - r.top;
+    const step = e.ctrlKey
+      ? (-e.deltaY * 0.012)
+      : (-Math.sign(e.deltaY) * Math.min(0.28, Math.max(0.12, Math.abs(e.deltaY) / 380)));
+    zoomAt(Math.exp(step), cx, cy);
+  }
+  function onDoubleClick(e) {
+    if (!S.natW || !S.natH || e.target.closest(".ozv-nav-edge")) return;
+    const r = S.stage.getBoundingClientRect();
+    toggleDoubleTapZoom(e.clientX - r.left, e.clientY - r.top);
+  }
+  function onPointerDown(e) {
+    if (e.target.closest(".ozv-nav-edge")) return;
+    const r = S.stage.getBoundingClientRect();
+    const lx = e.clientX - r.left;
+    const ly = e.clientY - r.top;
+    if (e.pointerType === "touch") {
+      S.touches.set(e.pointerId, { x: lx, y: ly });
+      if (S.touches.size === 2) {
+        e.preventDefault();
+        S.hadMultiTouch = true;
+        S.panning = false; S.panStart = null; S.swipeStart = null;
+        try { S.stage.setPointerCapture(e.pointerId); } catch (_) {}
+        const g = getPinch();
+        if (g && S.natW && S.natH) {
+          const f = computeFit();
+          const imgX = (g.midX - (f.w / 2 - (S.natW / 2 - S.panX) * f.s)) / f.s;
+          const imgY = (g.midY - (f.h / 2 - (S.natH / 2 - S.panY) * f.s)) / f.s;
+          S.pinch = { dist: g.dist, zoom: S.zoom, imgX, imgY };
+        }
+        return;
+      }
+      if (S.touches.size > 2) { e.preventDefault(); return; }
+      if (S.zoom > 1.005 && S.natW && S.natH) {
+        e.preventDefault();
+        try { S.stage.setPointerCapture(e.pointerId); } catch (_) {}
+        S.panning = true; S.pointerId = e.pointerId;
+        S.panStart = { clientX: e.clientX, clientY: e.clientY, panX: S.panX, panY: S.panY };
+        S.swipeStart = null;
+        requestRender();
+      } else {
+        S.swipeStart = { x: e.clientX, y: e.clientY, lx, ly, t: Date.now() };
+      }
+      return;
+    }
+    if (e.button !== 0 || S.zoom <= 1.005 || !S.natW || !S.natH) return;
+    e.preventDefault();
+    try { S.stage.setPointerCapture(e.pointerId); } catch (_) {}
+    S.panning = true; S.pointerId = e.pointerId;
+    S.panStart = { clientX: e.clientX, clientY: e.clientY, panX: S.panX, panY: S.panY };
+    requestRender();
+  }
+  function onPointerMove(e) {
+    if (e.pointerType === "touch" && S.touches.has(e.pointerId)) {
+      const r = S.stage.getBoundingClientRect();
+      S.touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (S.touches.size >= 2 && S.pinch && S.natW && S.natH) {
+        e.preventDefault();
+        const g = getPinch();
+        if (g) {
+          const f = computeFit();
+          const nextZ = Math.max(MIN_ZOOM, Math.min(getMaxZoom(), S.pinch.zoom * (g.dist / S.pinch.dist)));
+          if (nextZ <= 1.004) {
+            S.zoom = 1; S.panX = 0; S.panY = 0;
+          } else {
+            const newS = f.baseS * nextZ;
+            S.zoom = nextZ;
+            S.panX = (g.midX - f.w / 2) / newS - (S.pinch.imgX - S.natW / 2);
+            S.panY = (g.midY - f.h / 2) / newS - (S.pinch.imgY - S.natH / 2);
+            clampPan({ w: f.w, h: f.h, baseS: f.baseS, s: newS, dw: S.natW * newS, dh: S.natH * newS });
+          }
+          requestRender();
+        }
+        return;
+      }
+      if (S.hadMultiTouch) return;
+    }
+    if (S.panning && e.pointerId === S.pointerId && S.panStart) {
+      e.preventDefault();
+      const f = computeFit();
+      const dx = e.clientX - S.panStart.clientX;
+      const dy = e.clientY - S.panStart.clientY;
+      S.panX = S.panStart.panX + dx / Math.max(0.001, f.s);
+      S.panY = S.panStart.panY + dy / Math.max(0.001, f.s);
+      clampPan(f);
+      requestRender();
+    }
+  }
+  function onPointerUp(e) {
+    if (e.pointerType === "touch") {
+      S.touches.delete(e.pointerId);
+      if (S.touches.size < 2) S.pinch = null;
+      if (S.touches.size === 0 && S.hadMultiTouch) {
+        S.hadMultiTouch = false;
+        S.swipeStart = null;
+      } else if (S.swipeStart && !S.panning && !S.hadMultiTouch && S.zoom <= 1.01) {
+        const dt = Date.now() - S.swipeStart.t;
+        const dx = e.clientX - S.swipeStart.x;
+        const dy = e.clientY - S.swipeStart.y;
+        const sw = S.swipeStart;
+        S.swipeStart = null;
+        if (dt < 600 && Math.abs(dx) > 55 && Math.abs(dx) > 1.4 * Math.abs(dy)) {
+          clickHiddenBtn(dx < 0 ? NEXT_BTN_ID : PREV_BTN_ID);
+        } else if (dt < 280 && Math.hypot(dx, dy) < 14) {
+          const now = Date.now();
+          if (now - S.lastTapTime < 320 && Math.hypot(sw.lx - S.lastTapX, sw.ly - S.lastTapY) < 40) {
+            S.lastTapTime = 0;
+            toggleDoubleTapZoom(sw.lx, sw.ly);
+          } else {
+            S.lastTapTime = now; S.lastTapX = sw.lx; S.lastTapY = sw.ly;
+          }
+        }
+      }
+    }
+    if (S.panning && e.pointerId === S.pointerId) {
+      S.panning = false; S.panStart = null;
+      try { S.stage.releasePointerCapture(e.pointerId); } catch (_) {}
+      requestRender();
+    }
+  }
+  function highlightThumbnail(idx, scrollIntoView) {
+    const gal = findById("viewer-gallery");
+    if (!gal) return;
+    const btns = gal.querySelectorAll("button.thumbnail-item, .grid-container > button");
+    btns.forEach((b, i) => {
+      const active = i === idx;
+      b.classList.toggle("ozv-thumb-active", active);
+      if (active && scrollIntoView) {
+        try { b.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) {}
+      }
+    });
+  }
+  function updateControls() {
+    const p = S.lastPayload;
+    const total = (p && typeof p.total === "number") ? p.total : 0;
+    const idx = (p && typeof p.index === "number") ? p.index : -1;
+    const hasImg = !!(p && p.hasImage && S.currentPath);
+    const canStep = hasImg && total > 1;
+    if (S.prevBtn) S.prevBtn.disabled = !canStep;
+    if (S.nextBtn) S.nextBtn.disabled = !canStep;
+    if (S.edgePrevBtn) S.edgePrevBtn.disabled = !canStep;
+    if (S.edgeNextBtn) S.edgeNextBtn.disabled = !canStep;
+    if (S.counterEl) S.counterEl.textContent = hasImg ? ((idx + 1) + " / " + total) : "0 / 0";
+    if (S.zoomOutBtn) S.zoomOutBtn.disabled = !hasImg;
+    if (S.zoomResetBtn) S.zoomResetBtn.disabled = !hasImg;
+    if (S.zoomInBtn) S.zoomInBtn.disabled = !hasImg;
+    if (S.oneToOneBtn) S.oneToOneBtn.disabled = !hasImg;
+    if (S.delBtn) S.delBtn.disabled = !hasImg;
+    if (S.dlLink) {
+      if (hasImg && S.loadedUrl) {
+        S.dlLink.href = S.loadedUrl;
+        S.dlLink.setAttribute("download", (p && p.name) || "output.png");
+        S.dlLink.removeAttribute("aria-disabled");
+      } else {
+        S.dlLink.removeAttribute("href");
+        S.dlLink.setAttribute("aria-disabled", "true");
+      }
+    }
+    if (S.captionEl) {
+      if (hasImg && p) {
+        const parts = [p.rel || p.name || ""];
+        if (p.dims) parts.push(p.dims);
+        if (p.size) parts.push(p.size);
+        if (p.mtime) parts.push(p.mtime);
+        S.captionEl.textContent = parts.filter(Boolean).join(" · ");
+      } else {
+        S.captionEl.textContent = "";
+      }
+    }
+  }
+  function loadImageUrl(url) {
+    if (!S.img || !url) return;
+    S.loadedUrl = url;
+    S.img.onload = () => {
+      S.natW = S.img.naturalWidth || 0;
+      S.natH = S.img.naturalHeight || 0;
+      updateControls();
+      requestRender();
+    };
+    S.img.onerror = () => {
+      S.natW = 0; S.natH = 0;
+      requestRender();
+    };
+    S.img.src = url;
+    if (S.img.complete && S.img.naturalWidth) {
+      S.natW = S.img.naturalWidth;
+      S.natH = S.img.naturalHeight;
+    }
+    updateControls();
+    requestRender();
+  }
+  function buildRoot() {
+    const root = makeEl("div", "ozv-root");
+    const bar = makeEl("div", "ozv-toolbar");
+
+    const navGrp = makeEl("div", "ozv-group");
+    const prevBtn = makeEl("button", "ozv-btn", { type: "button", title: "Vorheriges Bild (←)" });
+    prevBtn.textContent = "◀";
+    const counterEl = makeEl("span", "ozv-counter");
+    counterEl.textContent = "0 / 0";
+    const nextBtn = makeEl("button", "ozv-btn", { type: "button", title: "Nächstes Bild (→)" });
+    nextBtn.textContent = "▶";
+    navGrp.append(prevBtn, counterEl, nextBtn);
+
+    const zoomGrp = makeEl("div", "ozv-group");
+    const zoomOutBtn = makeEl("button", "ozv-btn", { type: "button", title: "Herauszoomen (−)" });
+    zoomOutBtn.textContent = "−";
+    const zoomResetBtn = makeEl("button", "ozv-btn ozv-zoom-val", { type: "button", title: "Einpassen / 100% (0)" });
+    zoomResetBtn.textContent = "100%";
+    const zoomInBtn = makeEl("button", "ozv-btn", { type: "button", title: "Hineinzoomen (+)" });
+    zoomInBtn.textContent = "+";
+    const oneToOneBtn = makeEl("button", "ozv-btn", { type: "button", title: "Originalpixel 1:1 / Einpassen (1)" });
+    oneToOneBtn.textContent = "1:1";
+    zoomGrp.append(zoomOutBtn, zoomResetBtn, zoomInBtn, oneToOneBtn);
+
+    const actGrp = makeEl("div", "ozv-group");
+    const fsBtn = makeEl("button", "ozv-btn ozv-primary", { type: "button", title: "Vollbild-Lightbox (F / Esc)" });
+    fsBtn.textContent = ENTER;
+    const dlLink = makeEl("a", "ozv-btn ozv-download", { title: "Originalbild herunterladen", "aria-disabled": "true" });
+    dlLink.textContent = "⬇";
+    const delBtn = makeEl("button", "ozv-btn ozv-danger", { type: "button", title: "Bild löschen (2× klicken)" });
+    delBtn.textContent = "🗑";
+    actGrp.append(fsBtn, dlLink, delBtn);
+
+    bar.append(navGrp, zoomGrp, actGrp);
+
+    const stage = makeEl("div", "ozv-stage");
+    const img = makeEl("img", "ozv-img", { alt: "Output-Vorschau", draggable: "false" });
+    const empty = makeEl("div", "ozv-empty");
+    empty.textContent = "Noch kein Bild ausgewählt – links in der Galerie anklicken.";
+    const edgePrevBtn = makeEl("button", "ozv-btn ozv-nav-edge ozv-nav-prev", { type: "button", title: "Vorheriges Bild (←)" });
+    edgePrevBtn.textContent = "‹";
+    const edgeNextBtn = makeEl("button", "ozv-btn ozv-nav-edge ozv-nav-next", { type: "button", title: "Nächstes Bild (→)" });
+    edgeNextBtn.textContent = "›";
+    const scrollX = makeEl("div", "ozv-scroll-x");
+    const scrollXThumb = makeEl("div", "ozv-scroll-thumb");
+    scrollX.append(scrollXThumb);
+    const scrollY = makeEl("div", "ozv-scroll-y");
+    const scrollYThumb = makeEl("div", "ozv-scroll-thumb");
+    scrollY.append(scrollYThumb);
+    stage.append(img, empty, edgePrevBtn, edgeNextBtn, scrollX, scrollY);
+
+    const captionEl = makeEl("div", "ozv-caption");
+    root.append(bar, stage, captionEl);
+
+    S.prevBtn = prevBtn; S.nextBtn = nextBtn; S.counterEl = counterEl;
+    S.zoomOutBtn = zoomOutBtn; S.zoomResetBtn = zoomResetBtn; S.zoomInBtn = zoomInBtn;
+    S.oneToOneBtn = oneToOneBtn; S.fsBtn = fsBtn; S.dlLink = dlLink; S.delBtn = delBtn;
+    S.stage = stage; S.img = img; S.empty = empty;
+    S.edgePrevBtn = edgePrevBtn; S.edgeNextBtn = edgeNextBtn;
+    S.scrollX = scrollX; S.scrollXThumb = scrollXThumb;
+    S.scrollY = scrollY; S.scrollYThumb = scrollYThumb;
+    S.captionEl = captionEl;
+
+    prevBtn.addEventListener("click", () => clickHiddenBtn(PREV_BTN_ID));
+    nextBtn.addEventListener("click", () => clickHiddenBtn(NEXT_BTN_ID));
+    edgePrevBtn.addEventListener("click", () => clickHiddenBtn(PREV_BTN_ID));
+    edgeNextBtn.addEventListener("click", () => clickHiddenBtn(NEXT_BTN_ID));
+    zoomInBtn.addEventListener("click", () => zoomAt(1.35, stage.clientWidth / 2, stage.clientHeight / 2));
+    zoomOutBtn.addEventListener("click", () => zoomAt(1 / 1.35, stage.clientWidth / 2, stage.clientHeight / 2));
+    zoomResetBtn.addEventListener("click", () => resetZoom());
+    oneToOneBtn.addEventListener("click", () => toggleOneToOne());
+    fsBtn.addEventListener("click", () => setFullscreen(!S.fullscreen));
+    delBtn.addEventListener("click", () => armOrDelete());
+
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    stage.addEventListener("dblclick", onDoubleClick);
+    stage.addEventListener("pointerenter", () => { S.hovering = true; });
+    stage.addEventListener("pointerleave", () => { S.hovering = false; });
+    stage.addEventListener("pointerdown", onPointerDown);
+    stage.addEventListener("pointermove", onPointerMove);
+    stage.addEventListener("pointerup", onPointerUp);
+    stage.addEventListener("pointercancel", onPointerUp);
+
+    return root;
+  }
+  function observeSrcBridge() {
+    const bridge = findById(SRC_IMG_ID);
+    if (!bridge || S.moTarget === bridge) return;
+    if (S.mo) S.mo.disconnect();
+    S.moTarget = bridge;
+    S.mo = new MutationObserver(() => {
+      if (!S.currentPath || !S.lastPayload) return;
+      const im = bridge.querySelector("img");
+      if (!im) return;
+      const u = im.currentSrc || im.getAttribute("src") || "";
+      if (isValidUrl(u) && u !== S.loadedUrl) {
+        loadImageUrl(u);
+      }
+    });
+    S.mo.observe(bridge, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
+  }
+  function bindStage() {
+    if (!S.root || !S.stage) return;
+    if (S.ro) S.ro.disconnect();
+    S.ro = new ResizeObserver(() => requestRender());
+    S.ro.observe(S.stage);
+    requestRender();
+  }
+  function attach() {
+    if (!S.root) S.root = buildRoot();
+    observeSrcBridge();
+    if (S.fullscreen) {
+      if (!S.root.isConnected) document.body.appendChild(S.root);
+      bindStage();
+      return;
+    }
+    const host = findById(HOST_ID);
+    if (!host) return;
+    if (S.root.parentNode !== host) {
+      host.appendChild(S.root);
+      bindStage();
+      updateControls();
+    }
+  }
+  function setFullscreen(on) {
+    attach();
+    if (!S.root) return;
+    S.fullscreen = !!on;
+    if (S.fullscreen) document.body.appendChild(S.root);
+    else {
+      const host = findById(HOST_ID);
+      if (host) host.appendChild(S.root);
+    }
+    S.root.classList.toggle("ozv-fullscreen", S.fullscreen);
+    document.documentElement.classList.toggle("ozv-fs-open", S.fullscreen);
+    document.body.classList.toggle("ozv-fs-open", S.fullscreen);
+    if (S.fsBtn) S.fsBtn.textContent = S.fullscreen ? EXIT : ENTER;
+    bindStage();
+  }
+  function setDirectDelete(on) {
+    S.directDelete = !!on;
+    disarmDelete();
+  }
+  function sync(imgData, payloadJson) {
+    attach();
+    let payload = null;
+    if (typeof payloadJson === "string" && payloadJson.trim()) {
+      try { payload = JSON.parse(payloadJson); } catch (_) { payload = null; }
+    } else if (payloadJson && typeof payloadJson === "object") {
+      payload = payloadJson;
+    }
+    if (!payload) return;
+    const prevPath = S.currentPath;
+    const nextPath = (payload.hasImage && payload.path) ? String(payload.path) : "";
+    const pathChanged = nextPath !== prevPath;
+    S.lastPayload = payload;
+    S.currentPath = nextPath;
+    if (typeof payload.directDelete === "boolean") {
+      S.directDelete = payload.directDelete;
+    }
+    if (pathChanged) {
+      disarmDelete();
+      S.zoom = 1; S.panX = 0; S.panY = 0;
+      S.touches.clear(); S.pinch = null; S.hadMultiTouch = false; S.swipeStart = null;
+      if (!nextPath) {
+        S.loadedUrl = "";
+        S.natW = 0; S.natH = 0;
+        if (S.img) S.img.removeAttribute("src");
+        updateControls();
+        highlightThumbnail(-1, false);
+        requestRender();
+        return;
+      }
+      const nextUrl = resolveUrl(imgData, payload);
+      if (nextUrl) {
+        loadImageUrl(nextUrl);
+      } else {
+        S.loadedUrl = "";
+        S.natW = 0; S.natH = 0;
+        updateControls();
+        requestRender();
+      }
+      highlightThumbnail(payload.index, true);
+      return;
+    }
+    // Same image path: preserve zoom & pan across 5s live auto-refreshes
+    if (nextPath && !S.loadedUrl) {
+      const nextUrl = resolveUrl(imgData, payload);
+      if (nextUrl) loadImageUrl(nextUrl);
+    }
+    disarmDelete();
+    updateControls();
+    highlightThumbnail(payload.index, false);
+    requestRender();
+  }
+  function isEditableTarget(el) {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && S.fullscreen) {
+      ev.preventDefault(); ev.stopPropagation(); setFullscreen(false); return;
+    }
+    const tgt = (ev.composedPath && ev.composedPath()[0]) || ev.target;
+    if (!(S.fullscreen || S.hovering) || isEditableTarget(tgt)) return;
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault(); clickHiddenBtn(PREV_BTN_ID);
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault(); clickHiddenBtn(NEXT_BTN_ID);
+    } else if (ev.key === "+" || ev.key === "=") {
+      ev.preventDefault(); if (S.stage) zoomAt(1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2);
+    } else if (ev.key === "-") {
+      ev.preventDefault(); if (S.stage) zoomAt(1 / 1.35, S.stage.clientWidth / 2, S.stage.clientHeight / 2);
+    } else if (ev.key === "0") {
+      ev.preventDefault(); resetZoom();
+    } else if (ev.key === "1") {
+      ev.preventDefault(); toggleOneToOne();
+    } else if (ev.key === "f" || ev.key === "F") {
+      ev.preventDefault(); setFullscreen(!S.fullscreen);
+    }
+  }, true);
+
+  window.__outputZoomViewer = {
+    attach,
+    sync,
+    setDirectDelete,
+    setFullscreen,
+    zoomAt,
+    resetZoom,
+    getState: () => ({ zoom: S.zoom, panX: S.panX, panY: S.panY, fullscreen: S.fullscreen, path: S.currentPath }),
+  };
+  attach();
+  setInterval(attach, 1000);
+})();
+""".replace("__OZV_HOST_ID__", json.dumps(OUTPUT_VIEWER_HOST_ID)).replace(
+    "__OZV_SRC_IMG_ID__", json.dumps(OUTPUT_VIEWER_SRC_IMG_ID)
+).replace("__OZV_PREV_BTN_ID__", json.dumps(OUTPUT_VIEWER_PREV_BTN_ID)).replace(
+    "__OZV_NEXT_BTN_ID__", json.dumps(OUTPUT_VIEWER_NEXT_BTN_ID)
+).replace("__OZV_DEL_EXEC_BTN_ID__", json.dumps(OUTPUT_VIEWER_DELETE_EXEC_BTN_ID)).replace(
+    "__OZV_ENTER__", json.dumps(OUTPUT_VIEWER_FS_ENTER_LABEL)
+).replace("__OZV_EXIT__", json.dumps(OUTPUT_VIEWER_FS_EXIT_LABEL)).strip()
+
+OUTPUT_VIEWER_INIT_JS = "() => {\n" + _OUTPUT_VIEWER_BOOTSTRAP + "\n}"
+OUTPUT_VIEWER_SYNC_JS = (
+    "(imgData, payloadJson) => {\n" + _OUTPUT_VIEWER_BOOTSTRAP + "\n"
+    "  if (window.__outputZoomViewer) window.__outputZoomViewer.sync(imgData, payloadJson);\n}"
+)
+OUTPUT_VIEWER_SET_DIRECT_DELETE_JS = (
+    "(enabled) => {\n" + _OUTPUT_VIEWER_BOOTSTRAP + "\n"
+    "  if (window.__outputZoomViewer) window.__outputZoomViewer.setDirectDelete(!!enabled);\n}"
+)
+OUTPUT_VIEWER_HTML = '<div class="ozv-mount"></div>'
+
 STUDIO_HEADER_HTML = """
 <div class="studio-header">
   <div class="studio-header-main">
@@ -895,7 +1655,9 @@ HELP_GUIDE_MD = """## Hilfe & Anleitung
 | **Letztes Qwen-Bild → MiniMax H3 übernehmen** | Rechte Spalte | Übernimmt das zuletzt generierte Qwen-Bild als Startbild für MiniMax H3, leert den Qwen-VRAM (`/free`) und wechselt automatisch in den Video-Modus. |
 | **✨ Prompt verbessern (KI – erkennt Startbild)** | MiniMax H3 → ② | Analysiert Startbild (und optional Endbild) lokal mit `Huihui-Qwen3-VL-4B-abliterated` und baut Stichworte zu einem englischen MiniMax-H3-Video- & Audio-Prompt aus. |
 | **▶ Video + Ton generieren** | MiniMax H3 → ⑤ | Startet die MiniMax-H3-Videogenerierung (H.264 MP4 + optional Stereo-Audio) für das Startbild. |
-| **Jetzt aktualisieren** | Tab Output-Viewer | Liest `/workspace/output` sofort neu ein (unabhängig vom 5-Sekunden-Timer). |
+| **Jetzt aktualisieren** | Tab Output-Viewer | Liest `/workspace/output` sofort neu ein (unabhängig vom 5-Sekunden-Timer). Die Galerie ist vertikal scrollbar und behält deinen aktuellen Zoom-Ausschnitt beim Refresh bei. |
+| **Output-Viewer Zoom & Navigation** | Tab Output-Viewer | Zoomen per Mausrad, **+ / −**, **1:1** (Originalpixel), Doppelklick/Doppeltipp oder 2-Finger-Pinch; gezoomt per Ziehen verschieben (inkl. Positions-Scrollbalken). Blättern mit **◀ / ▶**, Edge-Pfeilen, Wischen (bei 100%) oder Pfeiltasten; **⛶ Vollbild** öffnet die Lightbox (`Esc`/`F`). |
+| **🗑 Löschen & ⚡ Direkt löschen** | Tab Output-Viewer | Löscht das aktuell angezeigte Bild (Standard: 2-stufig mit Bestätigung; mit **⚡ Direkt löschen** ohne Rückfrage sofort). Im Accordion **Mehrere Bilder auswählen & löschen** können mehrere Bilder gesammelt entfernt werden; im Video-Accordion lassen sich `.mp4`/`.webm`-Dateien löschen. |
 | **Angezeigte Bilder als ZIP packen** | Tab Output-Viewer | Packt alle aktuell angezeigten Bilder aus der Output-Galerie verlustfrei in eine herunterladbare ZIP-Datei. |
 
 ---
@@ -5376,14 +6138,181 @@ def _compute_viewer_signature(
     return h.hexdigest()
 
 
+def _safe_resolve_output_file(
+    raw_path: str | Path | None,
+    output_dir: Path = OUTPUT_DIR,
+    allowed_extensions: set[str] | None = None,
+) -> Path | None:
+    """Safely resolve a file strictly inside output_dir, rejecting traversal, dotfiles, and disallowed types."""
+    if not raw_path:
+        return None
+    exts = (
+        allowed_extensions
+        if allowed_extensions is not None
+        else (OUTPUT_IMAGE_EXTENSIONS | OUTPUT_VIDEO_EXTENSIONS)
+    )
+    try:
+        base_resolved = output_dir.resolve()
+        raw_p = Path(raw_path)
+        candidate = raw_p.resolve() if raw_p.is_absolute() else (base_resolved / raw_p).resolve()
+        if candidate == base_resolved or not candidate.is_relative_to(base_resolved):
+            return None
+        if not candidate.is_file():
+            return None
+        rel = candidate.relative_to(base_resolved)
+        if any(part.startswith(".") for part in rel.parts):
+            return None
+        if candidate.name.endswith(".part"):
+            return None
+        if candidate.suffix.lower() not in exts:
+            return None
+        return candidate
+    except (OSError, ValueError):
+        return None
+
+
+def _rel_output_label(path: Path, output_dir: Path = OUTPUT_DIR) -> str:
+    """Return POSIX relative path inside output_dir, falling back to basename."""
+    try:
+        return path.resolve().relative_to(output_dir.resolve()).as_posix()
+    except (OSError, ValueError):
+        return path.name
+
+
+def _format_file_size(size_bytes: int) -> str:
+    if size_bytes >= 1024 * 1024:
+        return f"{size_bytes / (1024 * 1024):.2f} MB"
+    return f"{size_bytes / 1024:.1f} KB"
+
+
+def delete_output_files(
+    raw_paths: list[str] | tuple[str, ...],
+    output_dir: Path = OUTPUT_DIR,
+    allowed_extensions: set[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Safely delete one or more media files strictly inside output_dir."""
+    deleted: list[str] = []
+    errors: list[str] = []
+    seen: set[Path] = set()
+    try:
+        base_resolved = output_dir.resolve()
+    except OSError as exc:
+        return [], [f"Output-Ordner nicht erreichbar: {exc}"]
+
+    for raw in raw_paths or []:
+        if not raw:
+            continue
+        target = _safe_resolve_output_file(
+            raw, output_dir=base_resolved, allowed_extensions=allowed_extensions
+        )
+        if target is None:
+            raw_p = Path(raw)
+            cand = raw_p.resolve() if raw_p.is_absolute() else (base_resolved / raw_p).resolve()
+            if cand in seen:
+                continue
+            errors.append(f"Ungültiger oder nicht erlaubter Pfad: `{raw}`")
+            continue
+        if target in seen:
+            continue
+        seen.add(target)
+        rel = _rel_output_label(target, base_resolved)
+        try:
+            target.unlink()
+            deleted.append(rel)
+        except OSError as exc:
+            errors.append(f"Fehler beim Löschen von `{rel}`: {exc}")
+    return deleted, errors
+
+
+def _build_selected_image_view(
+    image_paths: list[str],
+    selected_path: str | None,
+    *,
+    direct_delete: bool = False,
+    output_dir: Path = OUTPUT_DIR,
+    notice_prefix: str = "",
+) -> tuple[str | None, Any, str, str]:
+    """Build (selected_path, src_img_value, payload_json, meta_md) for the zoomable output viewer."""
+    paths = list(image_paths or [])
+    total = len(paths)
+    empty_payload = json.dumps(
+        {
+            "index": -1,
+            "total": total,
+            "path": "",
+            "rel": "",
+            "name": "",
+            "dims": "",
+            "size": "",
+            "mtime": "",
+            "directDelete": bool(direct_delete),
+            "hasImage": False,
+        },
+        ensure_ascii=False,
+    )
+    prefix = f"{notice_prefix}\n\n" if notice_prefix else ""
+    if not total or not selected_path:
+        msg = (
+            f"{prefix}*Keine Bilder im Output-Ordner.*"
+            if not total
+            else f"{prefix}*Klicke links ein Bild an, um Großansicht & Metadaten anzuzeigen.*"
+        )
+        return None, None, empty_payload, msg
+
+    try:
+        idx = paths.index(selected_path)
+    except ValueError:
+        return None, None, empty_payload, f"{prefix}*Datei nicht mehr in der aktuellen Ansicht.*"
+
+    img_path = Path(paths[idx])
+    if not img_path.is_file():
+        return None, None, empty_payload, f"{prefix}*Datei nicht mehr vorhanden.*"
+
+    try:
+        st = img_path.stat()
+        size_str = _format_file_size(st.st_size)
+        mtime_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
+        with Image.open(img_path) as im:
+            w, h = im.size
+        dims_str = f"{w} × {h} px"
+        rel_label = _rel_output_label(img_path, output_dir)
+        payload = json.dumps(
+            {
+                "index": idx,
+                "total": total,
+                "path": str(img_path),
+                "rel": rel_label,
+                "name": img_path.name,
+                "dims": dims_str,
+                "size": size_str,
+                "mtime": mtime_str,
+                "directDelete": bool(direct_delete),
+                "hasImage": True,
+            },
+            ensure_ascii=False,
+        )
+        meta_md = (
+            f"{prefix}**Bild:** `{idx + 1} / {total}` | **Datei:** `{rel_label}`\n\n"
+            f"**Auflösung:** `{dims_str}` | **Größe:** `{size_str}` | **Gespeichert:** `{mtime_str}`"
+        )
+        return str(img_path), str(img_path), payload, meta_md
+    except OSError as exc:
+        return None, None, empty_payload, f"{prefix}*Fehler beim Lesen der Bilddatei: {exc}*"
+
+
 def refresh_output_viewer(
     filter_text: str = "",
     limit_choice: Any = 50,
     prev_sig: str = "",
     current_video: str | None = None,
+    current_selected_path: str | None = None,
+    direct_delete: bool = False,
+    current_bulk_selected: list[str] | None = None,
     force: bool = False,
     output_dir: Path = OUTPUT_DIR,
-) -> tuple[Any, Any, Any, Any, Any]:
+    notice_prefix: str = "",
+    fallback_index: int | None = None,
+) -> tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any, Any]:
     """Scan output_dir and update the Live Output Viewer only when files changed or force=True."""
     all_images, all_videos = _scan_output_media(output_dir, filter_text)
     if isinstance(limit_choice, (int, float)) or (
@@ -5402,6 +6331,11 @@ def refresh_output_viewer(
             gr.update(),
             gr.update(),
             prev_sig,
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
         )
 
     gallery_items = [
@@ -5412,6 +6346,27 @@ def refresh_output_viewer(
         for p, rel, mtime_ns, _ in shown_images
     ]
     image_paths = [str(p) for p, _, _, _ in shown_images]
+    rel_list = [rel for _, rel, _, _ in shown_images]
+    kept_bulk = [r for r in (current_bulk_selected or []) if r in rel_list]
+
+    if not image_paths:
+        target_sel: str | None = None
+    elif current_selected_path and current_selected_path in image_paths:
+        target_sel = current_selected_path
+    elif fallback_index is not None:
+        clamped_idx = max(0, min(len(image_paths) - 1, int(fallback_index)))
+        target_sel = image_paths[clamped_idx]
+    else:
+        target_sel = image_paths[0]
+
+    sel_path, src_img_val, payload_json, meta_md = _build_selected_image_view(
+        image_paths,
+        target_sel,
+        direct_delete=direct_delete,
+        output_dir=output_dir,
+        notice_prefix=notice_prefix,
+    )
+
     video_choices = [rel for _, rel, _, _ in all_videos]
     selected_vid = (
         current_video
@@ -5430,6 +6385,11 @@ def refresh_output_viewer(
         info_md,
         gr.Dropdown(choices=video_choices, value=selected_vid),
         sig,
+        sel_path,
+        src_img_val,
+        payload_json,
+        meta_md,
+        gr.update(choices=rel_list, value=kept_bulk),
     )
 
 
@@ -5438,10 +6398,20 @@ def on_viewer_timer_tick(
     limit_choice: Any,
     prev_sig: str,
     current_video: str | None,
-) -> tuple[Any, Any, Any, Any, Any]:
+    current_selected_path: str | None = None,
+    direct_delete: bool = False,
+    current_bulk_selected: list[str] | None = None,
+) -> tuple[Any, ...]:
     """Periodic 5s non-flickering refresh handler for the Live Output Viewer."""
     return refresh_output_viewer(
-        filter_text, limit_choice, prev_sig, current_video, force=False
+        filter_text=filter_text,
+        limit_choice=limit_choice,
+        prev_sig=prev_sig,
+        current_video=current_video,
+        current_selected_path=current_selected_path,
+        direct_delete=direct_delete,
+        current_bulk_selected=current_bulk_selected,
+        force=False,
     )
 
 
@@ -5450,10 +6420,20 @@ def on_viewer_manual_refresh(
     limit_choice: Any,
     prev_sig: str,
     current_video: str | None,
-) -> tuple[Any, Any, Any, Any, Any]:
+    current_selected_path: str | None = None,
+    direct_delete: bool = False,
+    current_bulk_selected: list[str] | None = None,
+) -> tuple[Any, ...]:
     """Forced refresh handler on load, filter change, limit change, or button click."""
     return refresh_output_viewer(
-        filter_text, limit_choice, prev_sig, current_video, force=True
+        filter_text=filter_text,
+        limit_choice=limit_choice,
+        prev_sig=prev_sig,
+        current_video=current_video,
+        current_selected_path=current_selected_path,
+        direct_delete=direct_delete,
+        current_bulk_selected=current_bulk_selected,
+        force=True,
     )
 
 
@@ -5463,59 +6443,481 @@ def on_toggle_viewer_autorefresh(enabled: bool) -> Any:
 
 
 def on_select_output_image(
-    image_paths: list[str] | None, evt: gr.SelectData
-) -> tuple[Any, str]:
-    """Show the clicked output image in full preview along with resolution and file size."""
+    image_paths: list[str] | None,
+    direct_delete: bool,
+    evt: gr.SelectData,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, Any, str, str, Any, Any, str]:
+    """Show the clicked output image in the zoomable viewer and clear any pending delete."""
     paths = list(image_paths or [])
     try:
         idx = int(evt.index)
     except (TypeError, ValueError):
-        return None, "*Ungültige Bildauswahl.*"
+        sel, src, payload, _ = _build_selected_image_view(
+            paths, None, direct_delete=direct_delete, output_dir=output_dir
+        )
+        return sel, src, payload, "*Ungültige Bildauswahl.*", None, gr.update(visible=False), ""
     if idx < 0 or idx >= len(paths):
-        return None, "*Datei nicht mehr in der aktuellen Ansicht.*"
+        sel, src, payload, _ = _build_selected_image_view(
+            paths, None, direct_delete=direct_delete, output_dir=output_dir
+        )
+        return (
+            sel,
+            src,
+            payload,
+            "*Datei nicht mehr in der aktuellen Ansicht.*",
+            None,
+            gr.update(visible=False),
+            "",
+        )
+    sel, src, payload, meta_md = _build_selected_image_view(
+        paths, paths[idx], direct_delete=direct_delete, output_dir=output_dir
+    )
+    return sel, src, payload, meta_md, None, gr.update(visible=False), ""
 
-    img_path = Path(paths[idx])
-    if not img_path.is_file():
-        return None, "*Datei nicht mehr vorhanden.*"
 
+def on_step_output_image(
+    image_paths: list[str] | None,
+    current_selected_path: str | None,
+    direct_delete: bool,
+    delta: int,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, Any, str, str, Any, Any, str]:
+    """Step forward or backward through currently shown output images with wrap-around."""
+    paths = list(image_paths or [])
+    if not paths:
+        sel, src, payload, meta_md = _build_selected_image_view(
+            paths, None, direct_delete=direct_delete, output_dir=output_dir
+        )
+        return sel, src, payload, meta_md, None, gr.update(visible=False), ""
     try:
-        st = img_path.stat()
-        size_bytes = st.st_size
-        size_str = (
-            f"{size_bytes / (1024 * 1024):.2f} MB"
-            if size_bytes >= 1024 * 1024
-            else f"{size_bytes / 1024:.1f} KB"
+        cur_idx = paths.index(current_selected_path) if current_selected_path else -1
+    except ValueError:
+        cur_idx = -1
+    if cur_idx < 0:
+        next_idx = 0 if delta >= 0 else len(paths) - 1
+    else:
+        next_idx = (cur_idx + int(delta)) % len(paths)
+    sel, src, payload, meta_md = _build_selected_image_view(
+        paths, paths[next_idx], direct_delete=direct_delete, output_dir=output_dir
+    )
+    return sel, src, payload, meta_md, None, gr.update(visible=False), ""
+
+
+def _noop_viewer_10(prev_sig: str = "") -> tuple[Any, ...]:
+    return (
+        gr.update(),
+        gr.update(),
+        gr.update(),
+        gr.update(),
+        prev_sig,
+        gr.update(),
+        gr.update(),
+        gr.update(),
+        gr.update(),
+        gr.update(),
+    )
+
+
+def _execute_delete_selected_image(
+    target_path: str | None,
+    image_paths: list[str] | None,
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+    direct_delete: bool,
+    current_bulk_selected: list[str] | None,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, ...]:
+    """Delete target_path safely and force-refresh the viewer selecting the neighbor image."""
+    paths = list(image_paths or [])
+    if not target_path:
+        return (
+            *_noop_viewer_10(prev_sig),
+            None,
+            gr.update(visible=False),
+            "",
         )
-        mtime_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
-        with Image.open(img_path) as im:
-            w, h = im.size
-        try:
-            rel_label = img_path.resolve().relative_to(OUTPUT_DIR.resolve()).as_posix()
-        except ValueError:
-            rel_label = img_path.name
-        meta_md = (
-            f"**Datei:** `{rel_label}`\n\n"
-            f"**Auflösung:** `{w} × {h} px` | **Größe:** `{size_str}` | **Gespeichert:** `{mtime_str}`"
+    try:
+        old_idx = paths.index(target_path)
+    except ValueError:
+        old_idx = 0
+
+    deleted, errors = delete_output_files(
+        [target_path],
+        output_dir=output_dir,
+        allowed_extensions=OUTPUT_IMAGE_EXTENSIONS,
+    )
+    if deleted:
+        notice = f"**Gelöscht:** `{deleted[0]}`"
+    elif errors:
+        notice = f"**Fehler:** {errors[0]}"
+    else:
+        notice = "*Nichts gelöscht.*"
+
+    refreshed = refresh_output_viewer(
+        filter_text=filter_text,
+        limit_choice=limit_choice,
+        prev_sig=prev_sig,
+        current_video=current_video,
+        current_selected_path=None,
+        direct_delete=direct_delete,
+        current_bulk_selected=current_bulk_selected,
+        force=True,
+        output_dir=output_dir,
+        notice_prefix=notice,
+        fallback_index=old_idx,
+    )
+    return (*refreshed, None, gr.update(visible=False), "")
+
+
+def on_request_delete_selected_image(
+    current_selected_path: str | None,
+    image_paths: list[str] | None,
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+    direct_delete: bool,
+    current_bulk_selected: list[str] | None,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, ...]:
+    """Either delete immediately (direct_delete=True) or show inline confirmation prompt."""
+    if not current_selected_path:
+        return (
+            *_noop_viewer_10(prev_sig),
+            None,
+            gr.update(visible=False),
+            "",
         )
-        return str(img_path), meta_md
-    except OSError as exc:
-        return None, f"*Fehler beim Lesen der Bilddatei: {exc}*"
+    if direct_delete:
+        return _execute_delete_selected_image(
+            target_path=current_selected_path,
+            image_paths=image_paths,
+            filter_text=filter_text,
+            limit_choice=limit_choice,
+            prev_sig=prev_sig,
+            current_video=current_video,
+            direct_delete=direct_delete,
+            current_bulk_selected=current_bulk_selected,
+            output_dir=output_dir,
+        )
+    resolved = _safe_resolve_output_file(
+        current_selected_path,
+        output_dir=output_dir,
+        allowed_extensions=OUTPUT_IMAGE_EXTENSIONS,
+    )
+    if resolved is None:
+        return (
+            *_noop_viewer_10(prev_sig),
+            None,
+            gr.update(visible=False),
+            "",
+        )
+    rel = _rel_output_label(resolved, output_dir)
+    return (
+        *_noop_viewer_10(prev_sig),
+        str(resolved),
+        gr.update(visible=True),
+        f"**Endgültig löschen?** `{rel}` — kann nicht rückgängig gemacht werden.",
+    )
+
+
+def on_confirm_delete_selected_image(
+    pending_delete_path: str | None,
+    image_paths: list[str] | None,
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+    direct_delete: bool,
+    current_bulk_selected: list[str] | None,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, ...]:
+    """Confirm and delete the previously armed output image."""
+    return _execute_delete_selected_image(
+        target_path=pending_delete_path,
+        image_paths=image_paths,
+        filter_text=filter_text,
+        limit_choice=limit_choice,
+        prev_sig=prev_sig,
+        current_video=current_video,
+        direct_delete=direct_delete,
+        current_bulk_selected=current_bulk_selected,
+        output_dir=output_dir,
+    )
+
+
+def on_exec_delete_selected_image(
+    current_selected_path: str | None,
+    image_paths: list[str] | None,
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+    direct_delete: bool,
+    current_bulk_selected: list[str] | None,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, ...]:
+    """Execute immediate delete of current_selected_path (called from JS toolbar after arming)."""
+    return _execute_delete_selected_image(
+        target_path=current_selected_path,
+        image_paths=image_paths,
+        filter_text=filter_text,
+        limit_choice=limit_choice,
+        prev_sig=prev_sig,
+        current_video=current_video,
+        direct_delete=direct_delete,
+        current_bulk_selected=current_bulk_selected,
+        output_dir=output_dir,
+    )
+
+
+def on_cancel_delete_selected_image() -> tuple[Any, Any, str]:
+    """Cancel pending single-image delete."""
+    return None, gr.update(visible=False), ""
+
+
+def on_bulk_select_all_output_images(
+    image_paths: list[str] | None,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, Any, str, str]:
+    """Select all currently displayed output images in the bulk-delete checkbox group."""
+    rels: list[str] = []
+    for raw in image_paths or []:
+        p = _safe_resolve_output_file(
+            raw, output_dir=output_dir, allowed_extensions=OUTPUT_IMAGE_EXTENSIONS
+        )
+        if p is not None:
+            rels.append(_rel_output_label(p, output_dir))
+    return gr.update(value=rels), gr.update(visible=False), "", f"**Ausgewählt:** `{len(rels)}` Bilder."
+
+
+def on_bulk_clear_output_images() -> tuple[Any, Any, str, str]:
+    """Clear bulk-delete selection."""
+    return gr.update(value=[]), gr.update(visible=False), "", "*Auswahl geleert.*"
+
+
+def _execute_bulk_delete_output_images(
+    selected_rels: list[str] | None,
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+    current_selected_path: str | None,
+    direct_delete: bool,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, ...]:
+    rels = [r for r in (selected_rels or []) if r]
+    if not rels:
+        return (*_noop_viewer_10(prev_sig), gr.update(visible=False), "", "*Keine Bilder ausgewählt.*")
+    deleted, errors = delete_output_files(
+        rels, output_dir=output_dir, allowed_extensions=OUTPUT_IMAGE_EXTENSIONS
+    )
+    parts: list[str] = []
+    if deleted:
+        parts.append(f"**{len(deleted)} Bild(er) gelöscht.**")
+    if errors:
+        parts.append(f"**{len(errors)} Fehler:** {errors[0]}")
+    status_msg = " ".join(parts) if parts else "*Nichts gelöscht.*"
+
+    refreshed = refresh_output_viewer(
+        filter_text=filter_text,
+        limit_choice=limit_choice,
+        prev_sig=prev_sig,
+        current_video=current_video,
+        current_selected_path=current_selected_path,
+        direct_delete=direct_delete,
+        current_bulk_selected=[],
+        force=True,
+        output_dir=output_dir,
+        notice_prefix=status_msg,
+    )
+    return (*refreshed, gr.update(visible=False), "", status_msg)
+
+
+def on_request_bulk_delete_output_images(
+    selected_rels: list[str] | None,
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+    current_selected_path: str | None,
+    direct_delete: bool,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, ...]:
+    """Arm confirmation for bulk delete, or delete immediately if direct_delete=True."""
+    rels = [r for r in (selected_rels or []) if r]
+    if not rels:
+        return (*_noop_viewer_10(prev_sig), gr.update(visible=False), "", "*Bitte zuerst Bilder auswählen.*")
+    if direct_delete:
+        return _execute_bulk_delete_output_images(
+            selected_rels=rels,
+            filter_text=filter_text,
+            limit_choice=limit_choice,
+            prev_sig=prev_sig,
+            current_video=current_video,
+            current_selected_path=current_selected_path,
+            direct_delete=direct_delete,
+            output_dir=output_dir,
+        )
+    return (
+        *_noop_viewer_10(prev_sig),
+        gr.update(visible=True),
+        f"**`{len(rels)}` Bild(er) endgültig löschen?** — kann nicht rückgängig gemacht werden.",
+        "",
+    )
+
+
+def on_confirm_bulk_delete_output_images(
+    selected_rels: list[str] | None,
+    filter_text: str,
+    limit_choice: Any,
+    prev_sig: str,
+    current_video: str | None,
+    current_selected_path: str | None,
+    direct_delete: bool,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, ...]:
+    """Confirm and delete all selected images in the bulk-delete checkbox group."""
+    return _execute_bulk_delete_output_images(
+        selected_rels=selected_rels,
+        filter_text=filter_text,
+        limit_choice=limit_choice,
+        prev_sig=prev_sig,
+        current_video=current_video,
+        current_selected_path=current_selected_path,
+        direct_delete=direct_delete,
+        output_dir=output_dir,
+    )
+
+
+def on_cancel_bulk_delete_output_images() -> tuple[Any, str, str]:
+    """Cancel pending bulk image deletion."""
+    return gr.update(visible=False), "", "*Löschen abgebrochen.*"
 
 
 def on_select_output_video(
     rel_path: str | None, output_dir: Path = OUTPUT_DIR
 ) -> str | None:
     """Resolve a selected relative video path safely inside output_dir."""
-    if not rel_path:
-        return None
-    try:
-        base_resolved = output_dir.resolve()
-        candidate = (base_resolved / rel_path).resolve()
-        if not candidate.is_relative_to(base_resolved) or not candidate.is_file():
-            return None
-        return str(candidate)
-    except OSError:
-        return None
+    resolved = _safe_resolve_output_file(
+        rel_path, output_dir=output_dir, allowed_extensions=OUTPUT_VIDEO_EXTENSIONS
+    )
+    return str(resolved) if resolved is not None else None
+
+
+def _execute_delete_output_video(
+    video_rel: str | None,
+    filter_text: str,
+    limit_choice: Any,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, Any, Any, Any, Any, str, str]:
+    if not video_rel:
+        return (
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(visible=False),
+            "",
+            "*Kein Video ausgewählt.*",
+        )
+    deleted, errors = delete_output_files(
+        [video_rel], output_dir=output_dir, allowed_extensions=OUTPUT_VIDEO_EXTENSIONS
+    )
+    all_images, all_videos = _scan_output_media(output_dir, filter_text)
+    if isinstance(limit_choice, (int, float)) or (
+        isinstance(limit_choice, str) and limit_choice.isdigit()
+    ):
+        shown_images = all_images[: max(1, int(limit_choice))]
+    else:
+        shown_images = all_images
+    sig = _compute_viewer_signature(shown_images, all_videos, filter_text, limit_choice)
+    video_choices = [rel for _, rel, _, _ in all_videos]
+    next_vid = video_choices[0] if video_choices else None
+    next_vid_path = on_select_output_video(next_vid, output_dir=output_dir) if next_vid else None
+    now_str = time.strftime("%H:%M:%S")
+    info_md = (
+        f"**Ordner:** `{output_dir}` | **Bilder:** `{len(all_images)}` "
+        f"(angezeigt: `{len(shown_images)}`) | **Videos:** `{len(all_videos)}` | "
+        f"**Stand:** `{now_str}`"
+    )
+    status_msg = (
+        f"**Video gelöscht:** `{deleted[0]}`"
+        if deleted
+        else (f"**Fehler:** {errors[0]}" if errors else "*Nichts gelöscht.*")
+    )
+    return (
+        gr.Dropdown(choices=video_choices, value=next_vid),
+        next_vid_path,
+        info_md,
+        sig,
+        gr.update(visible=False),
+        "",
+        status_msg,
+    )
+
+
+def on_request_delete_output_video(
+    video_rel: str | None,
+    filter_text: str = "",
+    limit_choice: Any = 50,
+    direct_delete: bool = False,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, Any, Any, Any, Any, str, str]:
+    """Arm confirmation for deleting the selected video, or delete immediately if direct_delete=True."""
+    if not video_rel:
+        return (
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(visible=False),
+            "",
+            "*Kein Video ausgewählt.*",
+        )
+    if direct_delete:
+        return _execute_delete_output_video(video_rel, filter_text, limit_choice, output_dir=output_dir)
+    resolved = _safe_resolve_output_file(
+        video_rel, output_dir=output_dir, allowed_extensions=OUTPUT_VIDEO_EXTENSIONS
+    )
+    if resolved is None:
+        return (
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(),
+            gr.update(visible=False),
+            "",
+            f"*Ungültige Videodatei:* `{video_rel}`",
+        )
+    rel = _rel_output_label(resolved, output_dir)
+    return (
+        gr.update(),
+        gr.update(),
+        gr.update(),
+        gr.update(),
+        gr.update(visible=True),
+        f"**Video endgültig löschen?** `{rel}` — kann nicht rückgängig gemacht werden.",
+        "",
+    )
+
+
+def on_confirm_delete_output_video(
+    video_rel: str | None,
+    filter_text: str = "",
+    limit_choice: Any = 50,
+    output_dir: Path = OUTPUT_DIR,
+) -> tuple[Any, Any, Any, Any, Any, str, str]:
+    """Confirm and delete the selected video file."""
+    return _execute_delete_output_video(video_rel, filter_text, limit_choice, output_dir=output_dir)
+
+
+def on_cancel_delete_output_video() -> tuple[Any, str, str]:
+    """Cancel pending video deletion."""
+    return gr.update(visible=False), "", "*Löschen abgebrochen.*"
 
 
 def build_viewer_zip(
@@ -7143,14 +8545,21 @@ def _on_viewer_autorefresh_input(enabled: bool) -> Any:
 
 
 def _on_viewer_load_refresh(
-    prev_sig: str, current_video: str | None
-) -> tuple[Any, Any, Any, Any, Any]:
+    prev_sig: str,
+    current_video: str | None,
+    current_selected_path: str | None = None,
+    direct_delete: bool = False,
+    current_bulk_selected: list[str] | None = None,
+) -> tuple[Any, ...]:
     s = _SESSION_STORE.get_snapshot()["settings"]
     return refresh_output_viewer(
         filter_text=str(s.get("viewer_filter") or ""),
         limit_choice=s.get("viewer_limit", 50),
         prev_sig=prev_sig,
         current_video=current_video,
+        current_selected_path=current_selected_path,
+        direct_delete=direct_delete,
+        current_bulk_selected=current_bulk_selected,
         force=True,
     )
 
@@ -8057,8 +9466,28 @@ def build_ui() -> gr.Blocks:
             with gr.Tab("Output-Viewer (Live)"):
                 viewer_paths_state = gr.State(value=[])
                 viewer_sig_state = gr.State(value="")
+                viewer_selected_path_state = gr.State(value=None)
+                viewer_pending_delete_state = gr.State(value=None)
                 viewer_timer = gr.Timer(
                     value=5.0, active=bool(init_s["viewer_autorefresh"])
+                )
+                viewer_src_img = gr.Image(
+                    label="viewer-src-bridge",
+                    type="filepath",
+                    interactive=False,
+                    show_label=False,
+                    elem_id=OUTPUT_VIEWER_SRC_IMG_ID,
+                    elem_classes=["ozv-src-bridge"],
+                )
+                viewer_payload_box = gr.Textbox(
+                    value="",
+                    show_label=False,
+                    elem_classes=["qwen-hidden-bridge"],
+                )
+                viewer_delete_exec_btn = gr.Button(
+                    "",
+                    elem_id=OUTPUT_VIEWER_DELETE_EXEC_BTN_ID,
+                    elem_classes=["qwen-hidden-bridge"],
                 )
 
                 with gr.Row():
@@ -8093,20 +9522,52 @@ def build_ui() -> gr.Blocks:
                 with gr.Row():
                     with gr.Column(scale=3):
                         viewer_gallery_out = gr.Gallery(
-                            label="Live-Ordner /workspace/output (neueste zuerst)",
+                            label="Live-Ordner /workspace/output (scrollbar, neueste zuerst)",
                             columns=3,
                             object_fit="contain",
-                            allow_preview=True,
-                            height=560,
+                            allow_preview=False,
+                            height=620,
                             elem_id="viewer-gallery",
                         )
                     with gr.Column(scale=2):
-                        viewer_selected_img_out = gr.Image(
-                            label="Großansicht / Download",
-                            type="filepath",
-                            interactive=False,
-                            height=440,
-                            elem_classes=["studio-media-out"],
+                        viewer_zoom_host = gr.HTML(
+                            value=OUTPUT_VIEWER_HTML,
+                            elem_id=OUTPUT_VIEWER_HOST_ID,
+                        )
+                        with gr.Row(elem_classes=["viewer-action-row"]):
+                            viewer_prev_btn = gr.Button(
+                                "◀ Zurück",
+                                variant="secondary",
+                                elem_id=OUTPUT_VIEWER_PREV_BTN_ID,
+                                scale=1,
+                            )
+                            viewer_next_btn = gr.Button(
+                                "Weiter ▶",
+                                variant="secondary",
+                                elem_id=OUTPUT_VIEWER_NEXT_BTN_ID,
+                                scale=1,
+                            )
+                            viewer_delete_btn = gr.Button(
+                                "🗑 Löschen",
+                                variant="stop",
+                                scale=1,
+                            )
+                        with gr.Group(visible=False) as viewer_delete_confirm_group:
+                            viewer_delete_confirm_md = gr.Markdown(value="")
+                            with gr.Row():
+                                viewer_delete_confirm_btn = gr.Button(
+                                    "Ja, endgültig löschen",
+                                    variant="stop",
+                                    scale=1,
+                                )
+                                viewer_delete_cancel_btn = gr.Button(
+                                    "Abbrechen",
+                                    variant="secondary",
+                                    scale=1,
+                                )
+                        viewer_direct_delete_in = gr.Checkbox(
+                            label="⚡ Direkt löschen (ohne Bestätigung)",
+                            value=False,
                         )
                         viewer_selected_meta_md = gr.Markdown(
                             value="*Klicke links ein Bild an, um Großansicht & Metadaten anzuzeigen.*"
@@ -8121,6 +9582,43 @@ def build_ui() -> gr.Blocks:
                             visible=False,
                         )
 
+                with gr.Accordion("🗑 Mehrere Bilder auswählen & löschen", open=False):
+                    viewer_bulk_select_in = gr.CheckboxGroup(
+                        label="Angezeigte Bilder zum Löschen auswählen",
+                        choices=[],
+                        value=[],
+                    )
+                    with gr.Row(elem_classes=["viewer-action-row"]):
+                        viewer_bulk_select_all_btn = gr.Button(
+                            "Alle angezeigten markieren",
+                            variant="secondary",
+                            scale=1,
+                        )
+                        viewer_bulk_clear_btn = gr.Button(
+                            "Auswahl leeren",
+                            variant="secondary",
+                            scale=1,
+                        )
+                        viewer_bulk_delete_btn = gr.Button(
+                            "🗑 Ausgewählte löschen",
+                            variant="stop",
+                            scale=1,
+                        )
+                    with gr.Group(visible=False) as viewer_bulk_confirm_group:
+                        viewer_bulk_confirm_md = gr.Markdown(value="")
+                        with gr.Row():
+                            viewer_bulk_confirm_btn = gr.Button(
+                                "Ja, alle markierten löschen",
+                                variant="stop",
+                                scale=1,
+                            )
+                            viewer_bulk_cancel_btn = gr.Button(
+                                "Abbrechen",
+                                variant="secondary",
+                                scale=1,
+                            )
+                    viewer_bulk_status_md = gr.Markdown(value="")
+
                 with gr.Accordion("Videos im Output-Ordner (.mp4 / .webm)", open=False):
                     viewer_video_select = gr.Dropdown(
                         label="Gespeichertes Video auswählen",
@@ -8133,6 +9631,26 @@ def build_ui() -> gr.Blocks:
                         height=400,
                         elem_classes=["studio-media-out"],
                     )
+                    with gr.Row(elem_classes=["viewer-action-row"]):
+                        viewer_video_delete_btn = gr.Button(
+                            "🗑 Ausgewähltes Video löschen",
+                            variant="stop",
+                            scale=1,
+                        )
+                    with gr.Group(visible=False) as viewer_video_confirm_group:
+                        viewer_video_confirm_md = gr.Markdown(value="")
+                        with gr.Row():
+                            viewer_video_confirm_btn = gr.Button(
+                                "Ja, Video endgültig löschen",
+                                variant="stop",
+                                scale=1,
+                            )
+                            viewer_video_cancel_btn = gr.Button(
+                                "Abbrechen",
+                                variant="secondary",
+                                scale=1,
+                            )
+                    viewer_video_status_md = gr.Markdown(value="")
 
             with gr.Tab("Hilfe & Anleitung"):
                 gr.Markdown(value=HELP_GUIDE_MD)
@@ -8774,18 +10292,77 @@ def build_ui() -> gr.Blocks:
             viewer_info_md,
             viewer_video_select,
             viewer_sig_state,
+            viewer_selected_path_state,
+            viewer_src_img,
+            viewer_payload_box,
+            viewer_selected_meta_md,
+            viewer_bulk_select_in,
         ]
         viewer_inputs = [
             viewer_filter_in,
             viewer_limit_in,
             viewer_sig_state,
             viewer_video_select,
+            viewer_selected_path_state,
+            viewer_direct_delete_in,
+            viewer_bulk_select_in,
         ]
+        viewer_select_outputs = [
+            viewer_selected_path_state,
+            viewer_src_img,
+            viewer_payload_box,
+            viewer_selected_meta_md,
+            viewer_pending_delete_state,
+            viewer_delete_confirm_group,
+            viewer_delete_confirm_md,
+        ]
+        viewer_delete_outputs = [
+            *viewer_outputs,
+            viewer_pending_delete_state,
+            viewer_delete_confirm_group,
+            viewer_delete_confirm_md,
+        ]
+        viewer_bulk_delete_outputs = [
+            *viewer_outputs,
+            viewer_bulk_confirm_group,
+            viewer_bulk_confirm_md,
+            viewer_bulk_status_md,
+        ]
+        viewer_video_delete_outputs = [
+            viewer_video_select,
+            viewer_video_out,
+            viewer_info_md,
+            viewer_sig_state,
+            viewer_video_confirm_group,
+            viewer_video_confirm_md,
+            viewer_video_status_md,
+        ]
+
+        demo.load(
+            fn=None,
+            inputs=[],
+            outputs=[],
+            js=OUTPUT_VIEWER_INIT_JS,
+            queue=False,
+        )
         demo.load(
             fn=_on_viewer_load_refresh,
-            inputs=[viewer_sig_state, viewer_video_select],
+            inputs=[
+                viewer_sig_state,
+                viewer_video_select,
+                viewer_selected_path_state,
+                viewer_direct_delete_in,
+                viewer_bulk_select_in,
+            ],
             outputs=viewer_outputs,
             queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
         )
         demo.load(
             fn=None,
@@ -8807,18 +10384,39 @@ def build_ui() -> gr.Blocks:
             outputs=viewer_outputs,
             queue=False,
             show_progress="hidden",
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
         )
         viewer_refresh_btn.click(
             fn=on_viewer_manual_refresh,
             inputs=viewer_inputs,
             outputs=viewer_outputs,
             queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
         )
         viewer_filter_in.submit(
             fn=on_viewer_manual_refresh,
             inputs=viewer_inputs,
             outputs=viewer_outputs,
             queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
         )
         viewer_limit_in.input(
             fn=lambda lim: _persist_setting("viewer_limit", lim),
@@ -8831,6 +10429,13 @@ def build_ui() -> gr.Blocks:
             inputs=viewer_inputs,
             outputs=viewer_outputs,
             queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
         )
         viewer_autorefresh_in.input(
             fn=_on_viewer_autorefresh_input,
@@ -8838,16 +10443,238 @@ def build_ui() -> gr.Blocks:
             outputs=[viewer_timer],
             queue=False,
         )
+        viewer_direct_delete_in.input(
+            fn=None,
+            inputs=[viewer_direct_delete_in],
+            outputs=[],
+            js=OUTPUT_VIEWER_SET_DIRECT_DELETE_JS,
+            queue=False,
+            show_progress="hidden",
+        )
         viewer_gallery_out.select(
             fn=on_select_output_image,
+            inputs=[viewer_paths_state, viewer_direct_delete_in],
+            outputs=viewer_select_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_prev_btn.click(
+            fn=lambda paths, cur, dd: on_step_output_image(paths, cur, dd, -1),
+            inputs=[viewer_paths_state, viewer_selected_path_state, viewer_direct_delete_in],
+            outputs=viewer_select_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_next_btn.click(
+            fn=lambda paths, cur, dd: on_step_output_image(paths, cur, dd, 1),
+            inputs=[viewer_paths_state, viewer_selected_path_state, viewer_direct_delete_in],
+            outputs=viewer_select_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_delete_btn.click(
+            fn=on_request_delete_selected_image,
+            inputs=[
+                viewer_selected_path_state,
+                viewer_paths_state,
+                viewer_filter_in,
+                viewer_limit_in,
+                viewer_sig_state,
+                viewer_video_select,
+                viewer_direct_delete_in,
+                viewer_bulk_select_in,
+            ],
+            outputs=viewer_delete_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_delete_confirm_btn.click(
+            fn=on_confirm_delete_selected_image,
+            inputs=[
+                viewer_pending_delete_state,
+                viewer_paths_state,
+                viewer_filter_in,
+                viewer_limit_in,
+                viewer_sig_state,
+                viewer_video_select,
+                viewer_direct_delete_in,
+                viewer_bulk_select_in,
+            ],
+            outputs=viewer_delete_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_delete_exec_btn.click(
+            fn=on_exec_delete_selected_image,
+            inputs=[
+                viewer_selected_path_state,
+                viewer_paths_state,
+                viewer_filter_in,
+                viewer_limit_in,
+                viewer_sig_state,
+                viewer_video_select,
+                viewer_direct_delete_in,
+                viewer_bulk_select_in,
+            ],
+            outputs=viewer_delete_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_delete_cancel_btn.click(
+            fn=on_cancel_delete_selected_image,
+            inputs=[],
+            outputs=[
+                viewer_pending_delete_state,
+                viewer_delete_confirm_group,
+                viewer_delete_confirm_md,
+            ],
+            queue=False,
+        )
+        viewer_bulk_select_all_btn.click(
+            fn=on_bulk_select_all_output_images,
             inputs=[viewer_paths_state],
-            outputs=[viewer_selected_img_out, viewer_selected_meta_md],
+            outputs=[
+                viewer_bulk_select_in,
+                viewer_bulk_confirm_group,
+                viewer_bulk_confirm_md,
+                viewer_bulk_status_md,
+            ],
+            queue=False,
+        )
+        viewer_bulk_clear_btn.click(
+            fn=on_bulk_clear_output_images,
+            inputs=[],
+            outputs=[
+                viewer_bulk_select_in,
+                viewer_bulk_confirm_group,
+                viewer_bulk_confirm_md,
+                viewer_bulk_status_md,
+            ],
+            queue=False,
+        )
+        viewer_bulk_delete_btn.click(
+            fn=on_request_bulk_delete_output_images,
+            inputs=[
+                viewer_bulk_select_in,
+                viewer_filter_in,
+                viewer_limit_in,
+                viewer_sig_state,
+                viewer_video_select,
+                viewer_selected_path_state,
+                viewer_direct_delete_in,
+            ],
+            outputs=viewer_bulk_delete_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_bulk_confirm_btn.click(
+            fn=on_confirm_bulk_delete_output_images,
+            inputs=[
+                viewer_bulk_select_in,
+                viewer_filter_in,
+                viewer_limit_in,
+                viewer_sig_state,
+                viewer_video_select,
+                viewer_selected_path_state,
+                viewer_direct_delete_in,
+            ],
+            outputs=viewer_bulk_delete_outputs,
+            queue=False,
+        ).then(
+            fn=None,
+            inputs=[viewer_src_img, viewer_payload_box],
+            outputs=[],
+            js=OUTPUT_VIEWER_SYNC_JS,
+            queue=False,
+            show_progress="hidden",
+        )
+        viewer_bulk_cancel_btn.click(
+            fn=on_cancel_bulk_delete_output_images,
+            inputs=[],
+            outputs=[
+                viewer_bulk_confirm_group,
+                viewer_bulk_confirm_md,
+                viewer_bulk_status_md,
+            ],
             queue=False,
         )
         viewer_video_select.change(
             fn=on_select_output_video,
             inputs=[viewer_video_select],
             outputs=[viewer_video_out],
+            queue=False,
+        )
+        viewer_video_delete_btn.click(
+            fn=on_request_delete_output_video,
+            inputs=[
+                viewer_video_select,
+                viewer_filter_in,
+                viewer_limit_in,
+                viewer_direct_delete_in,
+            ],
+            outputs=viewer_video_delete_outputs,
+            queue=False,
+        )
+        viewer_video_confirm_btn.click(
+            fn=on_confirm_delete_output_video,
+            inputs=[
+                viewer_video_select,
+                viewer_filter_in,
+                viewer_limit_in,
+            ],
+            outputs=viewer_video_delete_outputs,
+            queue=False,
+        )
+        viewer_video_cancel_btn.click(
+            fn=on_cancel_delete_output_video,
+            inputs=[],
+            outputs=[
+                viewer_video_confirm_group,
+                viewer_video_confirm_md,
+                viewer_video_status_md,
+            ],
             queue=False,
         )
         viewer_zip_btn.click(

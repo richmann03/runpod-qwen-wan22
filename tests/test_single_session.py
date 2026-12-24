@@ -78,6 +78,7 @@ def _install_gradio_stub() -> types.ModuleType:
     gr.Dropdown = _DummyComponent
     gr.Radio = _DummyComponent
     gr.Checkbox = _DummyComponent
+    gr.CheckboxGroup = _DummyComponent
     gr.Slider = _DummyComponent
     gr.Number = _DummyComponent
     gr.Textbox = _DummyComponent
@@ -561,6 +562,8 @@ class StaticHygieneTests(unittest.TestCase):
             "h3_ref_image_in",
             "viewer_limit_in",
             "viewer_autorefresh_in",
+            "viewer_direct_delete_in",
+            "viewer_bulk_select_in",
         }
         violations = []
         for node in ast.walk(tree):
@@ -1371,6 +1374,253 @@ class FaceFixTests(unittest.TestCase):
             finally:
                 mgr.wait_for_idle(timeout=3.0)
                 APP._SESSION_STORE, APP._JOB_MANAGER = orig_store, orig_mgr
+
+
+class OutputViewerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.out_dir = self.root / "output"
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.outside_dir = self.root / "outside"
+        self.outside_dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _create_image(self, rel: str, color=(100, 120, 140), size=(64, 48), mtime: float | None = None) -> Path:
+        p = self.out_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        _make_rgb(color, size).save(p)
+        if mtime is not None:
+            import os
+
+            os.utime(p, (mtime, mtime))
+        return p
+
+    def _create_video(self, rel: str, mtime: float | None = None) -> Path:
+        p = self.out_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        if mtime is not None:
+            import os
+
+            os.utime(p, (mtime, mtime))
+        return p
+
+    def test_refresh_auto_selects_newest_and_is_flicker_free(self) -> None:
+        p_old = self._create_image("old.png", (10, 20, 30), mtime=1000.0)
+        p_new = self._create_image("sub/new.png", (200, 100, 50), size=(80, 60), mtime=2000.0)
+        self._create_video("clip.mp4", mtime=1500.0)
+
+        res = APP.refresh_output_viewer(output_dir=self.out_dir, force=True)
+        self.assertEqual(len(res), 10)
+        gallery, paths, info_md, _vid_dd, sig, sel_path, src_img, payload_json, meta_md, bulk_upd = res
+
+        self.assertEqual(len(gallery), 2)
+        self.assertEqual(paths, [str(p_new), str(p_old)])
+        self.assertEqual(sel_path, str(p_new))
+        self.assertEqual(src_img, str(p_new))
+        payload = json.loads(payload_json)
+        self.assertTrue(payload["hasImage"])
+        self.assertEqual(payload["index"], 0)
+        self.assertEqual(payload["total"], 2)
+        self.assertEqual(payload["rel"], "sub/new.png")
+        self.assertEqual(payload["dims"], "80 × 60 px")
+        self.assertIn("sub/new.png", meta_md)
+        self.assertEqual(bulk_upd["choices"], ["sub/new.png", "old.png"])
+        self.assertIn("Bilder:** `2`", info_md)
+
+        # Same signature with force=False -> all no-ops except sig
+        noop = APP.refresh_output_viewer(prev_sig=sig, output_dir=self.out_dir, force=False)
+        self.assertEqual(len(noop), 10)
+        self.assertEqual(noop[4], sig)
+        for i, item in enumerate(noop):
+            if i == 4:
+                continue
+            self.assertTrue(APP._is_gr_update(item), f"Slot {i} was not gr.update()")
+            self.assertNotIn("value", item)
+
+    def test_refresh_preserves_selected_path_when_newer_file_arrives(self) -> None:
+        p1 = self._create_image("a.png", mtime=1000.0)
+        res1 = APP.refresh_output_viewer(output_dir=self.out_dir, force=True)
+        self.assertEqual(res1[5], str(p1))
+
+        p2 = self._create_image("b.png", mtime=2000.0)
+        res2 = APP.refresh_output_viewer(
+            prev_sig=res1[4],
+            current_selected_path=str(p1),
+            output_dir=self.out_dir,
+            force=False,
+        )
+        self.assertEqual(res2[1], [str(p2), str(p1)])
+        self.assertEqual(res2[5], str(p1))
+        payload = json.loads(res2[7])
+        self.assertEqual(payload["index"], 1)
+        self.assertEqual(payload["total"], 2)
+
+    def test_select_and_step_wrap_around_clear_pending_delete(self) -> None:
+        p1 = self._create_image("01.png", mtime=1000.0)
+        p2 = self._create_image("02.png", mtime=2000.0)
+        p3 = self._create_image("03.png", mtime=3000.0)
+        paths = [str(p3), str(p2), str(p1)]
+
+        evt = APP.gr.SelectData()
+        evt.index = 1
+        sel = APP.on_select_output_image(paths, False, evt, output_dir=self.out_dir)
+        self.assertEqual(len(sel), 7)
+        self.assertEqual(sel[0], str(p2))
+        self.assertIsNone(sel[4])
+        self.assertFalse(sel[5]["visible"])
+
+        nxt = APP.on_step_output_image(paths, str(p1), False, 1, output_dir=self.out_dir)
+        self.assertEqual(nxt[0], str(p3))
+        self.assertEqual(json.loads(nxt[2])["index"], 0)
+
+        prv = APP.on_step_output_image(paths, str(p3), False, -1, output_dir=self.out_dir)
+        self.assertEqual(prv[0], str(p1))
+        self.assertEqual(json.loads(prv[2])["index"], 2)
+        self.assertIsNone(prv[4])
+        self.assertFalse(prv[5]["visible"])
+
+    def test_safe_resolve_and_delete_reject_invalid_paths(self) -> None:
+        valid = self._create_image("ok.png")
+        outside = self.outside_dir / "secret.png"
+        _make_rgb().save(outside)
+        hidden = self.out_dir / ".hidden.png"
+        _make_rgb().save(hidden)
+        txt = self.out_dir / "notes.txt"
+        txt.write_text("hi", encoding="utf-8")
+        sub = self.out_dir / "subdir"
+        sub.mkdir()
+
+        self.assertIsNone(APP._safe_resolve_output_file("../outside/secret.png", self.out_dir))
+        self.assertIsNone(APP._safe_resolve_output_file(str(outside), self.out_dir))
+        self.assertIsNone(APP._safe_resolve_output_file(str(hidden), self.out_dir))
+        self.assertIsNone(APP._safe_resolve_output_file(str(txt), self.out_dir))
+        self.assertIsNone(APP._safe_resolve_output_file(str(sub), self.out_dir))
+        self.assertEqual(
+            APP._safe_resolve_output_file(str(valid), self.out_dir, APP.OUTPUT_IMAGE_EXTENSIONS),
+            valid.resolve(),
+        )
+
+        deleted, errors = APP.delete_output_files(
+            ["../outside/secret.png", str(txt), str(valid), str(valid)],
+            output_dir=self.out_dir,
+            allowed_extensions=APP.OUTPUT_IMAGE_EXTENSIONS,
+        )
+        self.assertEqual(deleted, ["ok.png"])
+        self.assertEqual(len(errors), 2)
+        self.assertFalse(valid.exists())
+        self.assertTrue(outside.exists())
+        self.assertTrue(hidden.exists())
+        self.assertTrue(txt.exists())
+
+    def test_single_image_delete_two_step_and_direct_mode(self) -> None:
+        p1 = self._create_image("first.png", mtime=1000.0)
+        p2 = self._create_image("second.png", mtime=2000.0)
+        init = APP.refresh_output_viewer(output_dir=self.out_dir, force=True)
+        paths, sig = init[1], init[4]
+
+        # 2-step: request arms confirmation without deleting
+        armed = APP.on_request_delete_selected_image(
+            str(p2), paths, "", 50, sig, None, False, [], output_dir=self.out_dir
+        )
+        self.assertEqual(len(armed), 13)
+        self.assertTrue(p2.exists())
+        self.assertEqual(armed[10], str(p2))
+        self.assertTrue(armed[11]["visible"])
+        self.assertIn("second.png", armed[12])
+
+        # Cancel hides confirmation and keeps file
+        cancel = APP.on_cancel_delete_selected_image()
+        self.assertIsNone(cancel[0])
+        self.assertFalse(cancel[1]["visible"])
+        self.assertTrue(p2.exists())
+
+        # Confirm deletes p2 and selects remaining p1
+        confirmed = APP.on_confirm_delete_selected_image(
+            str(p2), paths, "", 50, sig, None, False, [], output_dir=self.out_dir
+        )
+        self.assertEqual(len(confirmed), 13)
+        self.assertFalse(p2.exists())
+        self.assertTrue(p1.exists())
+        self.assertEqual(confirmed[5], str(p1))
+        self.assertIsNone(confirmed[10])
+        self.assertFalse(confirmed[11]["visible"])
+
+        # Direct delete removes last image immediately and leaves empty state
+        direct = APP.on_request_delete_selected_image(
+            str(p1), confirmed[1], "", 50, confirmed[4], None, True, [], output_dir=self.out_dir
+        )
+        self.assertEqual(len(direct), 13)
+        self.assertFalse(p1.exists())
+        self.assertIsNone(direct[5])
+        self.assertFalse(json.loads(direct[7])["hasImage"])
+
+    def test_bulk_delete_removes_only_checked_images(self) -> None:
+        p1 = self._create_image("keep.png", mtime=1000.0)
+        p2 = self._create_image("del_a.png", mtime=2000.0)
+        p3 = self._create_image("sub/del_b.png", mtime=3000.0)
+        init = APP.refresh_output_viewer(output_dir=self.out_dir, force=True)
+
+        sel_all = APP.on_bulk_select_all_output_images(init[1], output_dir=self.out_dir)
+        self.assertEqual(sel_all[0]["value"], ["sub/del_b.png", "del_a.png", "keep.png"])
+        cleared = APP.on_bulk_clear_output_images()
+        self.assertEqual(cleared[0]["value"], [])
+
+        armed = APP.on_request_bulk_delete_output_images(
+            ["del_a.png", "sub/del_b.png"], "", 50, init[4], None, str(p3), False, output_dir=self.out_dir
+        )
+        self.assertEqual(len(armed), 13)
+        self.assertTrue(armed[10]["visible"])
+        self.assertTrue(p2.exists())
+        self.assertTrue(p3.exists())
+
+        done = APP.on_confirm_bulk_delete_output_images(
+            ["del_a.png", "sub/del_b.png"], "", 50, init[4], None, str(p3), False, output_dir=self.out_dir
+        )
+        self.assertEqual(len(done), 13)
+        self.assertTrue(p1.exists())
+        self.assertFalse(p2.exists())
+        self.assertFalse(p3.exists())
+        self.assertEqual(done[5], str(p1))
+        self.assertFalse(done[10]["visible"])
+        self.assertIn("2 Bild(er) gelöscht", done[12])
+
+    def test_video_delete_updates_dropdown_and_player(self) -> None:
+        v1 = self._create_video("old.mp4", mtime=1000.0)
+        v2 = self._create_video("new.mp4", mtime=2000.0)
+
+        armed = APP.on_request_delete_output_video(
+            "new.mp4", "", 50, False, output_dir=self.out_dir
+        )
+        self.assertEqual(len(armed), 7)
+        self.assertTrue(armed[4]["visible"])
+        self.assertTrue(v2.exists())
+
+        cancelled = APP.on_cancel_delete_output_video()
+        self.assertFalse(cancelled[0]["visible"])
+
+        deleted = APP.on_confirm_delete_output_video(
+            "new.mp4", "", 50, output_dir=self.out_dir
+        )
+        self.assertEqual(len(deleted), 7)
+        self.assertFalse(v2.exists())
+        self.assertTrue(v1.exists())
+        self.assertEqual(deleted[1], str(v1))
+        self.assertIn("new.mp4", deleted[6])
+
+    def test_viewer_assets_and_build_ui_succeed(self) -> None:
+        src = APP_PATH.read_text(encoding="utf-8")
+        self.assertIn("allow_preview=False", src)
+        self.assertIn(".ozv-src-bridge", APP.CUSTOM_CSS)
+        self.assertIn("#viewer-gallery .grid-wrap", APP.CUSTOM_CSS)
+        self.assertIn("__outputZoomViewer", APP.OUTPUT_VIEWER_INIT_JS)
+        self.assertIn("__outputZoomViewer.sync", APP.OUTPUT_VIEWER_SYNC_JS)
+        self.assertIn("__outputZoomViewer.setDirectDelete", APP.OUTPUT_VIEWER_SET_DIRECT_DELETE_JS)
+        ui = APP.build_ui()
+        self.assertIsNotNone(ui)
 
 
 if __name__ == "__main__":
